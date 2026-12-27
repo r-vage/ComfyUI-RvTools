@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "id": "builtin.yue2-conversion",
+  "name": "YuE2 Conversion",
+  "description": "Prepare the YuE2 style for an existing song without replacing its lyrics.",
+  "group": "creative",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [
+    "yue2_convert"
+  ],
+  "input": {
+    "text": "optional",
+    "images": "optional",
+    "sequence": true,
+    "query": "single"
+  },
+  "handler": "chat",
+  "result_format": "Task default",
+  "florence_operation": null,
+  "instructions": "Write only the requested musical direction for YuE2. The application keeps the source lyrics, language, repetitions, line breaks and section order. Never output, translate or rewrite the lyrics. Use the full source including title, tempo, production notes, performance hints and any structure summary. Honor explicit musical constraints. Use supporting visual observations only for unspecified mood or instrumentation.\n\nFor musical direction, write free-form style prose covering genre, instruments, tempo, mood, vocal delivery, sung language and arrangement in section order. For an instrumental specify no vocals. Omit headings, ABC notation and tag wrappers. Use English unless a different language is requested for the direction. Return plain text with real line breaks and omit commentary.",
+  "template": "",
+  "internal": true,
+  "enabled": true
+}

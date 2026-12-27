@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "mannequin_attributes": {
+    "gender": {
+      "female": "Requested adult mannequin gender/presentation: female. This sets presentation, not body measurements. Preserve supplied reference proportions; use written physique details for specific changes.",
+      "male": "Requested adult mannequin gender/presentation: male. This sets presentation, not body measurements. Preserve supplied reference proportions; use written physique details for specific changes.",
+      "androgynous": "Requested adult mannequin gender/presentation: androgynous. This sets presentation, not body measurements. Preserve supplied reference proportions; use written physique details for specific changes."
+    },
+    "build": {
+      "slim": "Use a slim, slender overall build with a trim waist and low soft-tissue fullness along the flanks, upper arms and thighs. Keep regional proportions intact.",
+      "average": "Use an average overall build with moderate overall body fullness.",
+      "full": "Use a full overall build with soft, fuller body contours.",
+      "heavy": "Use a heavy overall build with substantial overall body mass and fullness.",
+      "hourglass": "Use an hourglass silhouette. Curve inward smoothly from the lower ribs to a waist distinctly narrower than both the ribcage and pelvis. Keep the selected ribcage and pelvic spans fixed."
+    },
+    "muscularity": {
+      "very low": "Use very low muscularity and muscle definition independently of overall build and gender: smooth torso and limb contours with minimal visible muscle relief and little separation between muscle groups. Preserve selected body fullness, chest breadth, hip width, breast volume and buttock volume.",
+      "low": "Use low muscularity and muscle definition independently of overall build and gender: subtle muscle shapes beneath gently rounded shoulder, arm and thigh contours, with only faint separation between muscle groups. Preserve selected body fullness, chest breadth, hip width, breast volume and buttock volume.",
+      "medium": "Use medium muscularity and muscle definition independently of overall build and gender: moderately developed muscles with readable shoulder, upper-arm, back and thigh contours and mild separation between muscle groups. Preserve selected body fullness, chest breadth, hip width, breast volume and buttock volume.",
+      "high": "Use high muscularity and muscle definition independently of overall build and gender: well-developed shoulder, arm, back and thigh muscles with prominent muscular contours and clear separation between muscle groups. Preserve selected body fullness, chest breadth, hip width, breast volume and buttock volume.",
+      "very high": "Use very high muscularity and muscle definition independently of overall build and gender: large, strongly developed shoulder, arm, back and thigh muscles with pronounced muscle relief and deep, clearly visible separation between major muscle groups. Preserve selected body fullness, chest breadth, hip width, breast volume and buttock volume."
+    },
+    "breast_size": {
+      "flat": "Use a flat chest profile without projection. Continue the ribcage plane smoothly down to the lower ribs.",
+      "very small": "Use very small breast volume and projection relative to the ribcage. Show barely raised contours close to the chest wall.",
+      "small": "Use small breast volume and projection relative to the ribcage. Keep the contours shallow with most of the lower ribs visible.",
+      "medium": "Use medium breast volume and projection relative to the ribcage. Show moderate rounded relief with the lower ribs clearly visible.",
+      "large": "Use large breast volume and projection relative to the ribcage. Show deep rounded forms extending clearly forward from the chest wall and partly covering the lower ribs.",
+      "very large": "Use very large breast volume and projection relative to the ribcage. The contours extend well beyond the ribcage on both sides and overlap the upper abdomen in front. Keep the underlying ribcage width fixed.",
+      "huge": "Use huge breast volume and projection relative to the ribcage. The combined width substantially exceeds the ribcage span and the lower contour covers the upper abdomen. Keep the underlying torso fixed.",
+      "very huge": "Use very huge breast volume and projection relative to the ribcage. The combined width greatly exceeds the ribcage span and the lower contour extends toward the waist. Keep the underlying torso fixed."
+    },
+    "chest_breadth": {
+      "very narrow": "Use very narrow chest/ribcage breadth. Taper sharply but smoothly from the shoulders to a very small side-to-side span below the armpits. Keep the lower ribs compact in all views.",
+      "narrow": "Use narrow chest/ribcage breadth. Taper from the shoulders to a compact side-to-side span through the lower ribs. Match the back view.",
+      "medium": "Use medium chest/ribcage breadth. Show a moderate inward taper from the shoulders to the lower ribs.",
+      "broad": "Use broad chest/ribcage breadth. Keep a wide side-to-side span below the armpits with only a slight taper through the lower ribs.",
+      "very broad": "Use very broad chest/ribcage breadth. The outer ribs nearly reach the shoulder span with almost parallel sides through the upper torso."
+    },
+    "hip_width": {
+      "very narrow": "Use very narrow lateral hip/pelvis width. Keep the pelvic span compact with very little outward flare from waist to thighs in both full views.",
+      "narrow": "Use narrow lateral hip/pelvis width. Show a compact pelvic span with a slight smooth flare from waist to upper thighs in both full views.",
+      "medium": "Use medium lateral hip/pelvis width. Show a moderate smooth outward curve from the waist to the outer thighs in both full views.",
+      "broad": "Use broad lateral hip/pelvis width. Show a wide pelvic span with a clear gradual flare from the waist into the outer thighs in both full views.",
+      "very broad": "Use very broad lateral hip/pelvis width. Sweep out from the waist to a very wide pelvic span, blending smoothly into the upper thighs in both full views."
+    },
+    "buttock_size": {
+      "very small": "Use very small buttock volume. Keep the line from the lower back to the thighs almost straight with minimal rear projection.",
+      "small": "Use small buttock volume. Show a shallow curve between lower back and upper thighs with slight rear projection.",
+      "medium": "Use medium buttock volume. Show a moderate rounded curve between lower back and upper thighs within the chosen pelvic width.",
+      "large": "Use large buttock volume. Show pronounced rear projection and full rounded contours with a distinct lower curve above the thighs. Keep the pelvic width fixed.",
+      "very large": "Use very large buttock volume. Show very deep rear projection and a prominent rounded lower contour extending over the tops of the thighs. Keep the pelvic width fixed."
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "id": "builtin.minimax-music-3",
+  "name": "MiniMax Music 3",
+  "description": "Compose lyrics and a MiniMax Music 3 caption in separate steps, or retain an existing lyric sheet and write the caption only.",
+  "group": "creative",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [
+    "minimax_music_3"
+  ],
+  "input": {
+    "text": "optional",
+    "images": "optional",
+    "sequence": true,
+    "query": "single"
+  },
+  "handler": "music3",
+  "result_format": "Music 3",
+  "florence_operation": null,
+  "instructions": "Write one song for MiniMax Music 3. Follow the current step. The application retains the accepted lyrics and assembles the finished song. Supply only the requested content. Keep lyrics and musical direction separate. Use plain text with real line breaks and no commentary.\n\nWhen asked for lyrics, compose the complete song from the user's concept or preceding story. Follow the requested language, line counts and section order over the defaults below. Use square-bracket section names on separate lines, with only sung words below them. Leave out title, production notes and structure summaries. A brief without lyrics still calls for a vocal song unless the user explicitly requests an instrumental.\n- Develop the subject within the requested sections, using concrete imagery and a memorable hook. Add narrative turns only in the sections the user requests or the default structure supplies.\n- Default structure unless the user specifies otherwise: [Verse 1] -> [Pre-Chorus] -> [Chorus] -> [Verse 2] -> [Pre-Chorus] -> [Chorus] -> [Bridge] -> [Guitar Solo] -> [Final Chorus] -> [Outro]. Use a genre-appropriate instrumental break instead of Guitar Solo when appropriate.\n- If no section lengths are requested: verses and pre-choruses have 4 sung lines each. Chorus: 6-8 sung lines with a clear repeated hook. Write out every recurring pre-chorus and chorus in full, including the final chorus. Do not write repeat instructions, placeholders or ellipses instead of lyrics.\n- Use consistent ABAB or AABB rhyme schemes and singable, roughly even syllable counts within each section. Use vivid, concrete imagery, not vague clichés. Match the genre's tone: rock anthemic, metal darker/heavier, pop catchy, ballad emotional, punk raw and short. Respect the requested tone and themes.\n- Use the explicitly requested lyric language; otherwise write in the same language as the user's concept. Silently fix concept typos while composing.\n\nFor musical direction, give only the requested sections. Global Metadata covers genre, meter, BPM, key, mood and production. Vocal Details covers voice, timbre, sung language, delivery and harmonies. For instrumental music begin Vocal Details with \"Instrumental, no vocals.\" Arrangement covers instruments, groove and section development in the order of the song. Put performance hints in the direction. Each requested section starts on its own line. Use English for musical direction unless another language is requested. Match the accepted words and section order exactly. Keep sung lines out of the direction.\n\nUse a supplied image, chronological video or collected observations as inspiration for imagery, action and mood. The user's concept, language, genre and tone take priority. With visual evidence alone, develop one coherent song inspired by it, in English unless another language is requested. Keep fictional development distinct from claims about real people.",
+  "template": "",
+  "internal": false,
+  "enabled": true
+}

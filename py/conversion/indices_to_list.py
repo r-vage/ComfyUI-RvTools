@@ -1,0 +1,64 @@
+from comfy_api.latest import io  # type: ignore
+
+from ...core import CATEGORY
+from ...core.runtime.logger import log
+from ...core.ui.operation_panel import OperationPanel
+
+_LOG_PREFIX = "IndicesToList"
+
+
+def _parse_indices(indices: str) -> tuple[list[int], list[str]]:
+    parsed_indices: list[int] = []
+    invalid_values: list[str] = []
+
+    for value in indices.replace("\n", ",").split(","):
+        value = value.strip()
+        if not value:
+            continue
+
+        try:
+            parsed_indices.append(int(value))
+        except ValueError:
+            invalid_values.append(value)
+
+    return parsed_indices, invalid_values
+
+
+class ConversionIndicesToList(OperationPanel, io.ComfyNode):
+    PANEL_KIND = "indices"
+
+    @classmethod
+    def operation_schema(cls):
+        return io.Schema(
+            node_id="Indices to List [RvTools]",
+            display_name="Indices to List",
+            category=CATEGORY.MAIN.value + CATEGORY.CONVERSION.value,
+            description=(
+                "Convert comma- or newline-separated integer indices into the LIST format used by IO Slice & Dice."
+            ),
+            inputs=[
+                io.String.Input(
+                    "indices",
+                    default="0, 1, 5, 10",
+                    tooltip=("Integer indices separated by commas or newlines, for example: 0, 1, 5, 10."),
+                ),
+            ],
+            outputs=[
+                io.Custom("LIST").Output(
+                    "indices",
+                    tooltip="Parsed integer indices for IO Slice & Dice.",
+                ),
+            ],
+        )
+
+    @classmethod
+    def execute_operation(cls, indices: str):
+        parsed_indices, invalid_values = _parse_indices(indices)
+
+        if invalid_values:
+            log.warning(
+                _LOG_PREFIX,
+                f"Ignored invalid index values: {', '.join(invalid_values)}",
+            )
+
+        return io.NodeOutput(parsed_indices)

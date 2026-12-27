@@ -1,0 +1,916 @@
+{
+  "id": "dbac1f8c-33cb-49d4-a912-066ea1845f72",
+  "revision": 0,
+  "last_node_id": 14,
+  "last_link_id": 12,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "EmptyImage",
+      "pos": [
+        45,
+        110
+      ],
+      "size": [
+        290,
+        170
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "inputs": [
+        {
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "batch_size",
+          "name": "batch_size",
+          "type": "INT",
+          "widget": {
+            "name": "batch_size"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "color",
+          "name": "color",
+          "type": "INT",
+          "widget": {
+            "name": "color"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        768,
+        384,
+        1,
+        599875
+      ],
+      "widgets_values_named": {
+        "width": 768,
+        "height": 384,
+        "batch_size": 1,
+        "color": 599875
+      }
+    },
+    {
+      "id": 2,
+      "type": "Text Image with FX [RvTools]",
+      "pos": [
+        410,
+        110
+      ],
+      "size": [
+        410,
+        520
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Text Image with FX [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "background_image",
+          "name": "background_image",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "localized_name": "text_input",
+          "name": "text_input",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"NORTH PIER\",\"font_file\":\"Oswald-Bold.ttf\",\"font_size\":108,\"text_scale\":100,\"text_color\":\"#ecf8ff\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"center\",\"margin_x\":20,\"margin_y\":10},\"stroke\":null,\"glow\":null,\"shadow\":null}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"NORTH PIER\",\"font_file\":\"Oswald-Bold.ttf\",\"font_size\":108,\"text_scale\":100,\"text_color\":\"#ecf8ff\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"center\",\"margin_x\":20,\"margin_y\":10},\"stroke\":null,\"glow\":null,\"shadow\":null}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 3,
+      "type": "Load Image [RvTools]",
+      "pos": [
+        45,
+        805
+      ],
+      "size": [
+        425,
+        512
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 2,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Load Image [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            2,
+            3
+          ]
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        },
+        {
+          "name": "pipe",
+          "localized_name": "pipe",
+          "type": "PIPE",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\": 1, \"source\": \"input\", \"files\": {\"input\": \"\", \"output\": \"\"}, \"metadata\": false, \"metadata_fields\": {\"sampler\": true, \"positive\": true, \"negative\": true, \"seed\": true}}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\": 1, \"source\": \"input\", \"files\": {\"input\": \"\", \"output\": \"\"}, \"metadata\": false, \"metadata_fields\": {\"sampler\": true, \"positive\": true, \"negative\": true, \"seed\": true}}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 4,
+      "type": "Fast Mode Toggle [RvTools]",
+      "pos": [
+        550,
+        835
+      ],
+      "size": [
+        265,
+        81
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#2e2e2e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "modeOff": 2,
+        "Node name for S&R": "Fast Mode Toggle [RvTools]",
+        "toggleRestriction": "default",
+        "collapse_connections": false,
+        "showNav": false
+      },
+      "inputs": [
+        {
+          "name": " ",
+          "type": "*",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "oc",
+          "name": "oc",
+          "type": "*",
+          "links": null
+        }
+      ],
+      "color": "#2e2e2e",
+      "bgcolor": "#1a1a1a",
+      "widgets_values": [
+        false
+      ],
+      "widgets_values_named": {
+        "target_0": false
+      }
+    },
+    {
+      "id": 5,
+      "type": "Any Multi-Switch [RvTools]",
+      "pos": [
+        900,
+        110
+      ],
+      "size": [
+        280,
+        112
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#000000",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Any Multi-Switch [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "inputcount",
+          "name": "inputcount",
+          "type": "INT",
+          "widget": {
+            "name": "inputcount"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "any_1",
+          "name": "any_1",
+          "shape": 7,
+          "type": "*",
+          "link": 3
+        },
+        {
+          "localized_name": "any_2",
+          "name": "any_2",
+          "shape": 7,
+          "type": "*",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "*",
+          "name": "",
+          "shape": 6,
+          "type": "*",
+          "links": [
+            5,
+            6,
+            11
+          ]
+        }
+      ],
+      "widgets_values": [
+        2
+      ],
+      "widgets_values_named": {
+        "inputcount": 2
+      },
+      "color": "#000000",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 6,
+      "type": "Image Preview [RvTools]",
+      "pos": [
+        1250,
+        109
+      ],
+      "size": [
+        410,
+        365
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Image Preview [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "image | mask",
+          "name": "images",
+          "type": "IMAGE,MASK",
+          "link": 5
+        },
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image | mask",
+          "name": "image | mask",
+          "shape": 6,
+          "type": "*",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"stop\":false}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"stop\":false}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a",
+      "title": "Image Preview • source"
+    },
+    {
+      "id": 7,
+      "type": "Smart Detection Prompt Pipe [RvTools]",
+      "pos": [
+        900,
+        631
+      ],
+      "size": [
+        270,
+        188
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#000000",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Smart Detection Prompt Pipe [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "user_input",
+          "name": "user_input",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "pipe_opt",
+          "name": "pipe_opt",
+          "shape": 7,
+          "type": "RVTOOLS_DETECTION_SETTINGS",
+          "link": null
+        },
+        {
+          "localized_name": "image",
+          "name": "image",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 6
+        },
+        {
+          "localized_name": "seed_input",
+          "name": "seed_input",
+          "shape": 7,
+          "type": "INT",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "settings",
+          "name": "settings",
+          "type": "RVTOOLS_DETECTION_SETTINGS",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "color": "#000000",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 8,
+      "type": "Smart Detection (Pipe) [RvTools]",
+      "pos": [
+        1250,
+        590
+      ],
+      "size": [
+        440,
+        860
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#8131d0",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Smart Detection (Pipe) [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "pipe",
+          "name": "pipe",
+          "type": "RVTOOLS_DETECTION_SETTINGS",
+          "link": 7
+        },
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "pipe",
+          "name": "pipe",
+          "type": "PIPE",
+          "links": [
+            8
+          ]
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"kind\":\"detection\",\"parameters\":{\"cleanup\":true,\"keep_model_loaded\":false,\"enable_preview_boxes\":true,\"model_name\":\"Florence-2-large-ft\",\"quantization\":\"Q4_K_M\",\"task\":\"OCR With Region\",\"user_input\":\"\",\"confidence\":0.5,\"nms_iou_threshold\":0.5,\"detection_filter\":0.8,\"drop_size\":10,\"crop_factor\":3,\"dilation\":0,\"select_index\":-1,\"selection\":\"Index\",\"sort_by\":\"confidence\",\"descending\":true,\"take_start\":0,\"take_count\":1,\"refine_edges\":false,\"detail_method\":\"ViTMatte\",\"detail_erode\":3,\"detail_dilate\":4,\"black_point\":0.15,\"white_point\":0.99,\"max_megapixels\":2,\"invert_mask\":false,\"mask_grow\":0,\"mask_blur\":0,\"combined\":false,\"bbox_fill\":false,\"contour_fill\":false,\"sam2_enabled\":false,\"sam_family\":\"SAM2\",\"sam2_model\":\"sam2.1_hiera_base_plus-fp16.safetensors\",\"sam3_model\":\"sam3/sam3-fp16.safetensors\",\"sam2_guidance\":\"Box + center\",\"device\":\"default\",\"num_beams\":1,\"do_sample\":false,\"use_torch_compile\":false,\"convert_to_bboxes\":true,\"temperature\":0.7,\"top_p\":0.9,\"top_k\":50,\"repetition_penalty\":1},\"seed\":{\"value\":\"2085\",\"policy\":\"fixed\",\"source\":\"local\"}}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"kind\":\"detection\",\"parameters\":{\"cleanup\":true,\"keep_model_loaded\":false,\"enable_preview_boxes\":true,\"model_name\":\"Florence-2-large-ft\",\"quantization\":\"Q4_K_M\",\"task\":\"OCR With Region\",\"user_input\":\"\",\"confidence\":0.5,\"nms_iou_threshold\":0.5,\"detection_filter\":0.8,\"drop_size\":10,\"crop_factor\":3,\"dilation\":0,\"select_index\":-1,\"selection\":\"Index\",\"sort_by\":\"confidence\",\"descending\":true,\"take_start\":0,\"take_count\":1,\"refine_edges\":false,\"detail_method\":\"ViTMatte\",\"detail_erode\":3,\"detail_dilate\":4,\"black_point\":0.15,\"white_point\":0.99,\"max_megapixels\":2,\"invert_mask\":false,\"mask_grow\":0,\"mask_blur\":0,\"combined\":false,\"bbox_fill\":false,\"contour_fill\":false,\"sam2_enabled\":false,\"sam_family\":\"SAM2\",\"sam2_model\":\"sam2.1_hiera_base_plus-fp16.safetensors\",\"sam3_model\":\"sam3/sam3-fp16.safetensors\",\"sam2_guidance\":\"Box + center\",\"device\":\"default\",\"num_beams\":1,\"do_sample\":false,\"use_torch_compile\":false,\"convert_to_bboxes\":true,\"temperature\":0.7,\"top_p\":0.9,\"top_k\":50,\"repetition_penalty\":1},\"seed\":{\"value\":\"2085\",\"policy\":\"fixed\",\"source\":\"local\"}}"
+      },
+      "color": "#8131d0",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 9,
+      "type": "IO Smart Detection [RvTools]",
+      "pos": [
+        1780,
+        755
+      ],
+      "size": [
+        275,
+        195
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 2,
+      "properties": {
+        "rvtoolsDesignTitle": "#000000",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "IO Smart Detection [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "pipe",
+          "name": "pipe",
+          "type": "PIPE",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "segs",
+          "name": "segs",
+          "shape": 6,
+          "type": "SEGS",
+          "links": null
+        },
+        {
+          "localized_name": "data",
+          "name": "data",
+          "shape": 6,
+          "type": "JSON",
+          "links": null
+        },
+        {
+          "localized_name": "image",
+          "name": "image",
+          "shape": 6,
+          "type": "IMAGE",
+          "links": null
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "shape": 6,
+          "type": "MASK",
+          "links": null
+        },
+        {
+          "localized_name": "preview",
+          "name": "preview",
+          "shape": 6,
+          "type": "IMAGE",
+          "links": [
+            9,
+            10
+          ]
+        }
+      ],
+      "color": "#000000",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 10,
+      "type": "Fast Mode Toggle [RvTools]",
+      "pos": [
+        1780,
+        1064
+      ],
+      "size": [
+        383,
+        81
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#2e2e2e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "modeOff": 2,
+        "Node name for S&R": "Fast Mode Toggle [RvTools]",
+        "toggleRestriction": "default",
+        "collapse_connections": false,
+        "showNav": false
+      },
+      "inputs": [
+        {
+          "name": " ",
+          "type": "*",
+          "link": 9
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "oc",
+          "name": "oc",
+          "type": "*",
+          "links": null
+        }
+      ],
+      "color": "#2e2e2e",
+      "bgcolor": "#1a1a1a",
+      "widgets_values": [
+        false
+      ],
+      "widgets_values_named": {
+        "target_0": false
+      }
+    },
+    {
+      "id": 11,
+      "type": "Any Multi-Switch [RvTools]",
+      "pos": [
+        1795,
+        559
+      ],
+      "size": [
+        280,
+        112
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#000000",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Any Multi-Switch [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "inputcount",
+          "name": "inputcount",
+          "type": "INT",
+          "widget": {
+            "name": "inputcount"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "any_1",
+          "name": "any_1",
+          "shape": 7,
+          "type": "*",
+          "link": 10
+        },
+        {
+          "localized_name": "any_2",
+          "name": "any_2",
+          "shape": 7,
+          "type": "*",
+          "link": 11
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "*",
+          "name": "",
+          "shape": 6,
+          "type": "*",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "widgets_values": [
+        2
+      ],
+      "widgets_values_named": {
+        "inputcount": 2
+      },
+      "color": "#000000",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 12,
+      "type": "Image Preview [RvTools]",
+      "pos": [
+        1780,
+        110
+      ],
+      "size": [
+        475,
+        367
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Image Preview [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "image | mask",
+          "name": "images",
+          "type": "IMAGE,MASK",
+          "link": 12
+        },
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image | mask",
+          "name": "image | mask",
+          "shape": 6,
+          "type": "*",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"stop\":false}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"stop\":false}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a",
+      "title": "Image Preview • boxes when enabled"
+    },
+    {
+      "id": 13,
+      "type": "MarkdownNote",
+      "pos": [
+        45,
+        407
+      ],
+      "size": [
+        295,
+        312
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "**Queue** for the plain sign.\n\nEnable **IO Smart Detection** on the right, then queue to mark the words.\n\nThe first detection run needs **Florence-2-large-ft** and can download its weights."
+      ],
+      "widgets_values_named": {
+        "text": "**Queue** for the plain sign.\n\nEnable **IO Smart Detection** on the right, then queue to mark the words.\n\nThe first detection run needs **Florence-2-large-ft** and can download its weights."
+      },
+      "color": "#195776",
+      "bgcolor": "#112637",
+      "title": "First queue"
+    },
+    {
+      "id": 14,
+      "type": "MarkdownNote",
+      "pos": [
+        550,
+        1045
+      ],
+      "size": [
+        305,
+        272
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "Turn on **Load Image**. Drop a picture into it before you queue. Switch it off to restore the test sign.\n\nFor a photo choose **Caption to Phrase Grounding** and type the object to find."
+      ],
+      "widgets_values_named": {
+        "text": "Turn on **Load Image**. Drop a picture into it before you queue. Switch it off to restore the test sign.\n\nFor a photo choose **Caption to Phrase Grounding** and type the object to find."
+      },
+      "color": "#195776",
+      "bgcolor": "#112637",
+      "title": "Use your image"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      1,
+      "IMAGE"
+    ],
+    [
+      2,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      5,
+      1,
+      "IMAGE"
+    ],
+    [
+      4,
+      2,
+      0,
+      5,
+      2,
+      "IMAGE"
+    ],
+    [
+      5,
+      5,
+      0,
+      6,
+      0,
+      "*"
+    ],
+    [
+      6,
+      5,
+      0,
+      7,
+      2,
+      "*"
+    ],
+    [
+      7,
+      7,
+      0,
+      8,
+      0,
+      "RVTOOLS_DETECTION_SETTINGS"
+    ],
+    [
+      8,
+      8,
+      0,
+      9,
+      0,
+      "PIPE"
+    ],
+    [
+      9,
+      9,
+      4,
+      10,
+      0,
+      "IMAGE"
+    ],
+    [
+      10,
+      9,
+      4,
+      11,
+      1,
+      "IMAGE"
+    ],
+    [
+      11,
+      5,
+      0,
+      11,
+      2,
+      "*"
+    ],
+    [
+      12,
+      11,
+      0,
+      12,
+      0,
+      "*"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "07    /    Locate the lettering with Smart Detection",
+      "bounding": [
+        0,
+        0,
+        2300,
+        1550
+      ],
+      "color": "#9472bc",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.57,
+      "offset": [
+        158,
+        183
+      ]
+    }
+  },
+  "version": 0.4
+}

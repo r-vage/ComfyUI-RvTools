@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "id": "builtin.image-story",
+  "name": "Photo Series",
+  "description": "Photograph the same subject and setting from different angles. Supply an optional outfit photo or portrait to change the clothing or identity across the series.",
+  "group": "creative",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [],
+  "input": {
+    "text": "optional",
+    "images": "optional",
+    "sequence": true,
+    "query": "single"
+  },
+  "handler": "image_story",
+  "result_format": "Text",
+  "florence_operation": null,
+  "instructions": "Write one standalone image prompt for the requested photo. Follow the user's direction for the subject, action, pose, setting, light and style. Keep the same subject and location across the series unless the request changes them. Use the supplied portrait for identity, the outfit for clothing and the scene for surroundings. If a shared opening is provided, write the details that follow it without repeating it. Return only the prompt in the requested language or English.",
+  "template": "",
+  "internal": false,
+  "enabled": true,
+  "series_mode": "planned"
+}

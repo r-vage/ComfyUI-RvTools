@@ -1,0 +1,75 @@
+[project]
+name = "ComfyUI-RvTools"
+version = "3.0.0"
+description = "ComfyUI nodes for model loading, sampling, routing, image editing and detection. Draft prompts with Smart LM, build photo series in Character Studio, plan cuts in Video Timeline Creator, sync captions to audio and migrate older workflows."
+readme = "README.md"
+requires-python = ">=3.11"
+license = {file = "LICENSE"}
+authors = [{name = "r-vage"}]
+dependencies = [
+    "torch>=2.6",
+    "numpy",
+    "Pillow",
+    "opencv-python",
+    "scenedetect>=0.7.2,<0.8",
+    "spandrel>=0.4",
+    "pilgram",
+    "safetensors>=0.4,<0.9",
+    "filelock",
+    "torchvision",
+    "PyYAML",
+    "aiohttp",
+    "color-matcher>=0.6,<0.7",
+    "kornia>=0.7.1",
+    "torchaudio",
+    "av>=18.1.1,<19",
+    "scipy",
+    "scikit-image",
+    "SoundCard>=0.4.6,<0.5",
+    "stable-ts==2.19.1",
+    "faster-whisper>=1.2.1,<2",
+    "fonttools>=4.0,<5",
+    "requests",
+    "gguf>=0.13.0,<0.20",
+    "tqdm",
+    "einops",
+    "packaging",
+    "sentencepiece",
+    "timm>=0.4.5,!=0.6.11,!=0.6.12",
+    "psutil",
+    "openai>=1",
+    "protobuf>=3.20",
+    "transformers[accelerate]==5.20.2",
+    "huggingface_hub>=1.31.0,<2",
+    "accelerate",
+    "bitsandbytes>=0.43.1",
+    "llama-cpp-python>=0.3.16,<0.4",
+    "onnxruntime>=1.17",
+    "qwen-vl-utils",
+    "peft",
+    "ultralytics>=8.4.67,<8.5",
+    "SAM-2 @ git+https://github.com/facebookresearch/sam2.git@2b90b9f5ceec907a1c18123530e92e794ad901a4",
+    "pymatting>=1.1.12,<2"
+]
+
+[project.optional-dependencies]
+attention = ["triton>=3.6; sys_platform == 'linux'"]
+preview = ["matplotlib"]
+test = ["pytest>=8"]
+
+[project.urls]
+Repository = "https://github.com/r-vage/ComfyUI-RvTools"
+
+[tool.comfy]
+PublisherId = "rvage"
+DisplayName = "ComfyUI RvTools"
+Icon = "https://raw.githubusercontent.com/r-vage/ComfyUI-RvTools/refs/heads/main/Readme/icon_rvtools.png"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+# Optional backends initialize before importing their bindings.
+ignore = ["E402"]

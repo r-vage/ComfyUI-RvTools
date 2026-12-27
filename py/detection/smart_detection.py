@@ -1,0 +1,1410 @@
+"""Run the selected detection engine and return images, masks, data and SEGS in a single pipe."""
+
+import gc
+import os
+import time
+import uuid
+
+import torch  # type: ignore
+from comfy_api.latest import io  # type: ignore
+
+from ...core import CATEGORY
+from ...core.image.image_helpers import flatten_images
+from ...core.image.image_helpers import unwrap_value as _unwrap_scalar
+from ...core.runtime.logger import log
+from ...core.detection import detection_regions, sam2_masks, sam3_masks, sam_masks
+from ...core.detection.backend_yolo import (
+    detect_yolo,
+    load_yolo_model,
+    resolve_yolo_model_path,
+    unload_yolo_model,
+)
+from ...core.llm.config_templates import TemplateContext
+from ...core.detection.grounding_queries import merge_grounding_results, split_grounding_queries
+from ...core.llm.lifecycle import register_execution_cleanup, with_execution_cleanup
+from ...core.llm.loader_base import load_model_with_backend
+from ...core.llm.model_acquisition import BACKEND_TO_METHOD as _BACKEND_TO_METHOD
+from ...core.llm.model_acquisition import GGUF_BACKENDS as _GGUF_BACKENDS
+from ...core.llm.model_acquisition import acquire_registered_model as _ensure_downloaded
+from ...core.llm.model_acquisition import resolve_registered_mmproj_path as _resolve_mmproj_path
+from ...core.llm.model_acquisition import resolve_registered_model_path as _resolve_model_path
+from ...core.llm.model_registry import get_detection_model_list, get_model_entry, load_defaults, save_defaults
+from ...core.llm.panel_configuration import LanguagePanel
+from ...core.llm.settings_controls import settings_fields
+from ...core.llm.tasks import TASK_BY_NAME, get_detection_task_names, get_system_prompt
+from ...core.detection.vlm_detection import (
+    build_segs,
+    combined_mask,
+    draw_bboxes,
+    nms_filter,
+    parse_qwen_detection_json,
+    scale_bboxes_to_original,
+    scale_normalized_detection_to_pixels,
+    tensor_to_pil,
+)
+
+_LOG_PREFIX = "Smart Detection"
+
+# ============================================================================
+# Constants
+# ============================================================================
+
+# Tasks that require user_input
+from ...core.llm.prompt_flow import user_message
+from ...core.llm.task_library import get_task, handler, task_scope, validate_plan
+from ...core.llm.task_operations import florence_operation
+
+
+class _Wrapper:
+    # A dummy wrapper class to hold dynamically loaded model references and properties
+    def __init__(
+        self,
+        model,
+        processor,
+        model_type,
+        is_gguf,
+        is_quantized,
+        keep_model_loaded,
+        dtype=None,
+        chat_handler_ref=None,
+    ):
+        self.model = model
+        self.processor = processor
+        self.model_type = model_type
+        self.is_gguf = is_gguf
+        self.is_vllm = False
+        effective_quantization = getattr(model, "_rvtools_effective_quantization", None)
+        self.is_quantized = (
+            effective_quantization not in (None, "auto", "fp16", "bf16", "fp32", "none")
+            if effective_quantization is not None
+            else is_quantized
+        )
+        self.effective_device = getattr(model, "_rvtools_effective_device", None)
+        self.effective_dtype = getattr(model, "_rvtools_effective_dtype", None)
+        self.keep_model_loaded = keep_model_loaded
+        self.tokenizer = getattr(processor, "tokenizer", None) or processor
+        self.dtype = dtype if dtype is not None else getattr(model, "dtype", torch.float16)
+        self.chat_handler_ref = chat_handler_ref
+
+
+# ============================================================================
+# Image Utilities
+# ============================================================================
+
+
+def _get_temp_image_path(suffix: str = ".jpg") -> str:
+    import folder_paths  # type: ignore
+
+    return os.path.join(
+        folder_paths.get_temp_directory(),
+        f"rvtools_llm_detection_{uuid.uuid4().hex}{suffix}",
+    )
+
+
+def _tensor_to_temp_jpegs(input_image, max_pixels: int = 0):
+    from ...core.detection.vlm_detection import smart_resize_for_vlm
+
+    img = tensor_to_pil(input_image)
+    if img is None:
+        raise ValueError("Failed to convert image tensor to PIL Image")
+    original_size = (img.width, img.height)
+    if max_pixels > 0:
+        img, _ = smart_resize_for_vlm(img, max_pixels=max_pixels)
+    resized_size = (img.width, img.height)
+    path = _get_temp_image_path()
+    img.save(path, "JPEG", quality=95)
+    return [path], original_size, resized_size
+
+
+def _cleanup_temp_files(paths):
+    if paths:
+        for p in paths:
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+
+
+# ============================================================================
+# VLM Generation Dispatch (Florence + Qwen, simplified for detection)
+# ============================================================================
+
+
+def _generate_florence_detection(
+    instance,
+    image,
+    task_name,
+    user_input,
+    max_tokens,
+    num_beams,
+    do_sample,
+    seed,
+    repetition_penalty,
+    convert_to_bboxes,
+    context_size,
+    detection_filter_threshold,
+    nms_iou_threshold,
+):
+    # Generate detection results with Florence-2.
+    from ...core.llm.backend_transformers import generate_transformers
+
+    task_obj = TASK_BY_NAME.get(task_name)
+    if not task_obj or not task_obj.florence_id:
+        raise ValueError(f"Task '{task_name}' not supported by Florence-2 (no florence_id)")
+
+    return generate_transformers(
+        smart_lm_instance=instance,
+        model_family="Florence2",
+        image=image,
+        prompt=task_obj.florence_id,
+        max_tokens=max_tokens,
+        temperature=0.0,
+        top_p=1.0,
+        top_k=0,
+        num_beams=num_beams,
+        do_sample=do_sample,
+        seed=seed,
+        repetition_penalty=repetition_penalty,
+        text_input=user_message(task_obj, user_input),
+        convert_to_bboxes=convert_to_bboxes,
+        detection_filter_threshold=detection_filter_threshold,
+        nms_iou_threshold=nms_iou_threshold,
+        context_size=context_size,
+    )
+
+
+def _generate_qwen_detection(
+    instance,
+    image,
+    task_name,
+    user_input,
+    max_tokens,
+    temperature,
+    top_p,
+    top_k,
+    seed,
+    num_beams,
+    do_sample,
+    repetition_penalty,
+    context_size,
+    backend,
+):
+    # Generate structured detection with Qwen VL or native vision encoders.
+    # Routes to the existing model backend and shares coordinate parsing.
+    system_prompt = get_system_prompt(task_name)
+    prompt = user_message(get_task(task_name), user_input)
+
+    image_paths = None
+    original_size = resized_size = None
+
+    try:
+        if getattr(instance, "is_comfyui", False):
+            from ...core.llm.backend_comfyui import generate_comfyui
+
+            result, _ = generate_comfyui(
+                instance,
+                prompt=prompt,
+                task_name=task_name,
+                llm_mode=None,
+                system_prompt=system_prompt,
+                use_few_shot=False,
+                image=image,
+                max_tokens=max_tokens,
+                do_sample=do_sample,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                min_p=0.0,
+                repetition_penalty=repetition_penalty,
+                seed=seed,
+            )
+        # Docker backends need temp files
+        elif hasattr(instance, "is_vllm") and instance.is_vllm:
+            native = hasattr(instance, "is_vllm_native") and instance.is_vllm_native
+            if native:
+                from ...core.llm.backend_vllm_native import generate_vllm
+            else:
+                from ...core.llm.backend_vllm_docker import generate_vllm
+            from ...core.detection.vlm_detection import VLM_MAX_PIXELS_DOCKER
+
+            image_paths, original_size, resized_size = _tensor_to_temp_jpegs(image, max_pixels=VLM_MAX_PIXELS_DOCKER)
+            kw = dict(
+                smart_lm_instance=instance,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                use_few_shot=False,
+                image_paths=image_paths,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                seed=seed,
+                vision_task=task_name,
+            )
+            gen = generate_vllm(**kw)
+            result = gen[0] if isinstance(gen, tuple) else gen
+
+        elif hasattr(instance, "is_sglang") and instance.is_sglang:
+            from ...core.llm.backend_sglang_docker import generate_sglang
+            from ...core.detection.vlm_detection import VLM_MAX_PIXELS_DOCKER
+
+            image_paths, original_size, resized_size = _tensor_to_temp_jpegs(image, max_pixels=VLM_MAX_PIXELS_DOCKER)
+            kw = dict(
+                smart_lm_instance=instance,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                use_few_shot=False,
+                image_paths=image_paths,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                seed=seed,
+                vision_task=task_name,
+            )
+            gen = generate_sglang(**kw)
+            result = gen[0] if isinstance(gen, tuple) else gen
+
+        elif hasattr(instance, "is_ollama") and instance.is_ollama:
+            from ...core.llm.backend_ollama_docker import generate_ollama
+            from ...core.detection.vlm_detection import VLM_MAX_PIXELS_DOCKER
+
+            image_paths, original_size, resized_size = _tensor_to_temp_jpegs(image, max_pixels=VLM_MAX_PIXELS_DOCKER)
+            result, _ = generate_ollama(
+                smart_lm_instance=instance,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                use_few_shot=False,
+                image_paths=image_paths,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                seed=seed,
+                repetition_penalty=repetition_penalty,
+                vision_task=task_name,
+            )
+
+        elif hasattr(instance, "is_llamacpp_docker") and instance.is_llamacpp_docker:
+            from ...core.llm.backend_llamacpp_docker import generate_llamacpp
+            from ...core.detection.vlm_detection import VLM_MAX_PIXELS_DOCKER
+
+            image_paths, original_size, resized_size = _tensor_to_temp_jpegs(image, max_pixels=VLM_MAX_PIXELS_DOCKER)
+            result, _ = generate_llamacpp(
+                smart_lm_instance=instance,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                use_few_shot=False,
+                image_paths=image_paths,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                seed=seed,
+                repetition_penalty=repetition_penalty,
+                vision_task=task_name,
+            )
+
+        elif instance.is_gguf:
+            from ...core.llm.backend_gguf import generate_gguf
+
+            result = generate_gguf(
+                smart_lm_instance=instance,
+                model_type="vision",
+                image=image,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                use_few_shot=False,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                seed=seed,
+                repetition_penalty=repetition_penalty,
+                vision_task=task_name,
+            )
+
+        else:
+            # Transformers
+            from ...core.llm.backend_transformers import generate_transformers
+
+            result, data = generate_transformers(
+                smart_lm_instance=instance,
+                model_family="QwenVL",
+                image=image,
+                prompt=prompt,
+                system_prompt=system_prompt,
+                use_few_shot=False,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                seed=seed,
+                repetition_penalty=repetition_penalty,
+                num_beams=num_beams,
+                do_sample=do_sample,
+                context_size=context_size,
+                vision_task=task_name,
+            )
+            # Transformers path already parses Qwen detection JSON internally
+            return result, data, None, None
+    finally:
+        _cleanup_temp_files(image_paths)
+
+    # For non-Transformers backends: parse Qwen detection JSON from raw text
+    pil_img = tensor_to_pil(image)
+    if pil_img is None:
+        raise ValueError("Failed to convert image tensor to PIL Image")
+    img_size = original_size or (pil_img.width, pil_img.height)
+    data, cleaned = parse_qwen_detection_json(
+        result,
+        image_size=img_size,
+        fallback_label=user_input if handler(task_name) == "grounding" else "",
+    )
+    if not data:
+        data = {}
+
+    # Scale bboxes back to original image size if resized
+    if original_size and resized_size and original_size != resized_size and data.get("bboxes"):
+        data = scale_bboxes_to_original(data, resized_size, original_size)
+
+    return cleaned or result, data, original_size, resized_size
+
+
+# ============================================================================
+# YOLO Class Filtering
+# ============================================================================
+
+
+def _yolo_class_matches(label: str, requested: set) -> bool:
+    # Fuzzy class matching: exact, substring, or plural/singular.
+    # "breast" matches "Breasts", "eye" matches "eyes", etc.
+    lbl = label.lower()
+    for req in requested:
+        if req == lbl or req in lbl or lbl in req:
+            return True
+    return False
+
+
+def _filter_yolo_by_class(data, instance_masks, user_input):
+    # Filter YOLO detections by class names from user_input.
+    # user_input can be semicolon-separated (e.g., "face;person").
+    # Matching is fuzzy: substring + plural/singular tolerance.
+    # If empty, return all detections unchanged.
+    if not user_input or not user_input.strip():
+        return data, instance_masks
+
+    requested = {c.strip().lower() for c in user_input.split(";") if c.strip()}
+    if not requested:
+        return data, instance_masks
+
+    bboxes = data.get("bboxes", [])
+    labels = data.get("labels", [])
+    confidences = data.get("confidences", [])
+
+    keep = [i for i, lbl in enumerate(labels) if _yolo_class_matches(lbl, requested)]
+    if len(keep) == len(bboxes):
+        log.debug(
+            _LOG_PREFIX,
+            f"YOLO class filter: all {len(bboxes)} detection(s) match requested={sorted(requested)}",
+        )
+        return data, instance_masks
+
+    dropped = len(bboxes) - len(keep)
+    for i in range(len(bboxes)):
+        lbl = labels[i] if i < len(labels) else "?"
+        conf = f"{confidences[i]:.2f}" if i < len(confidences) else "?"
+        status = "KEEP" if i in keep else "DROP"
+        log.debug(
+            _LOG_PREFIX,
+            f"  YOLO class filter [{status}] #{i}: '{lbl}' conf={conf} — requested={sorted(requested)}",
+        )
+    log.debug(
+        _LOG_PREFIX,
+        f"YOLO class filter: {dropped}/{len(bboxes)} dropped, {len(keep)} kept",
+    )
+
+    filtered = dict(data)
+    filtered["bboxes"] = [bboxes[i] for i in keep]
+    filtered["labels"] = [labels[i] for i in keep]
+    if confidences:
+        filtered["confidences"] = [confidences[i] for i in keep]
+
+    filtered_masks = None
+    if instance_masks:
+        filtered_masks = [instance_masks[i] for i in keep if i < len(instance_masks)]
+
+    return filtered, filtered_masks
+
+
+# ============================================================================
+# Model Cleanup
+# ============================================================================
+
+
+def _cleanup_model(*, loading_method, keep_model_loaded, model_path, instance):
+    if keep_model_loaded:
+        return
+    if loading_method == "ComfyUI":
+        from ...core.llm.backend_comfyui import release_text_encoder
+
+        release_text_encoder(instance)
+        return
+
+    # Docker auto-stop — bound to keep_model_loaded (OFF = stop container)
+    if loading_method == "vLLM (Docker)":
+        from ...core.llm import backend_vllm_docker
+
+        backend_vllm_docker.stop_vllm_container()
+    elif loading_method == "SGLang (Docker)" or (hasattr(instance, "is_sglang") and instance.is_sglang):
+        from ...core.llm import backend_sglang_docker
+
+        backend_sglang_docker.stop_sglang_container()
+    elif loading_method == "Ollama (Docker)":
+        from ...core.llm import backend_ollama_docker
+
+        backend_ollama_docker.stop_ollama_container()
+    elif loading_method == "llama.cpp (Docker)":
+        from ...core.llm import backend_llamacpp_docker
+
+        backend_llamacpp_docker.stop_llamacpp_container(getattr(instance, "llamacpp_container_name", None))
+
+    is_gguf = loading_method == "GGUF (llama-cpp-python)"
+    is_transformers = loading_method.lower() == "transformers"
+
+    if is_gguf:
+        from ...core.llm.backend_gguf import cleanup_chat_handler_vision
+        from ...core.llm.model_cache import clear_gguf_cache, is_gguf_cache_empty
+
+        if not is_gguf_cache_empty():
+            clear_gguf_cache()
+        else:
+            actual = instance.model if hasattr(instance, "model") else instance
+            if actual is not None:
+                for attr in (
+                    "_rvtools_chat_handler",
+                    "chat_handler",
+                ):
+                    handler = getattr(actual, attr, None)
+                    if handler is not None:
+                        cleanup_chat_handler_vision(handler)
+                        setattr(actual, attr, None)
+                if hasattr(actual, "close") and callable(actual.close):
+                    actual.close()
+        if hasattr(instance, "model"):
+            instance.model = None
+
+    if is_transformers:
+        from ...core.llm.model_cache import clear_transformers_cache, is_transformers_cache_empty
+
+        if not is_transformers_cache_empty():
+            clear_transformers_cache()
+        else:
+            actual = instance.model if hasattr(instance, "model") else instance
+            if actual is not None:
+                if hasattr(actual, "eval"):
+                    actual.eval()
+        if hasattr(instance, "model"):
+            instance.model = None
+        if hasattr(instance, "processor"):
+            instance.processor = None
+
+    for _ in range(3):
+        gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        torch.cuda.synchronize()
+
+
+def _selective_cleanup():
+    # Selective VRAM cleanup — GC + CUDA cache, preserves model cache.
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+# ============================================================================
+# Post-Processing (shared for all families)
+# ============================================================================
+
+
+def _apply_detection_filter(data, instance_masks, detection_filter, image_h, image_w):
+    # Remove detections whose bbox area exceeds detection_filter * image area.
+    if detection_filter >= 1.0:
+        return data, instance_masks
+
+    image_area = image_h * image_w
+    max_area = detection_filter * image_area
+
+    bboxes = data.get("bboxes", [])
+    labels = data.get("labels", [])
+
+    keep = []
+    for i, bbox in enumerate(bboxes):
+        x1, y1, x2, y2 = bbox
+        area = (x2 - x1) * (y2 - y1)
+        ratio = area / image_area if image_area > 0 else 0
+        lbl = labels[i] if i < len(labels) else "?"
+        if area <= max_area:
+            keep.append(i)
+            log.debug(
+                _LOG_PREFIX,
+                f"  Area filter [KEEP] #{i}: '{lbl}' area_ratio={ratio:.2%} <= threshold={detection_filter:.0%}",
+            )
+        else:
+            log.debug(
+                _LOG_PREFIX,
+                f"  Area filter [DROP] #{i}: '{lbl}' area_ratio={ratio:.2%} > threshold={detection_filter:.0%}",
+            )
+
+    if len(keep) == len(bboxes):
+        return data, instance_masks
+
+    log.debug(
+        _LOG_PREFIX,
+        f"Area filter: {len(bboxes) - len(keep)}/{len(bboxes)} dropped (threshold={detection_filter:.0%} of {image_w}x{image_h})",
+    )
+    return detection_regions.subset(data, instance_masks, keep)
+
+
+def _apply_drop_size(data, instance_masks, drop_size):
+    # Remove detections with width or height <= drop_size (strict >, matching Impact Pack).
+    if drop_size <= 0:
+        return data, instance_masks
+
+    bboxes = data.get("bboxes", [])
+    labels = data.get("labels", [])
+
+    keep = []
+    for i, bbox in enumerate(bboxes):
+        x1, y1, x2, y2 = bbox
+        w = x2 - x1
+        h = y2 - y1
+        lbl = labels[i] if i < len(labels) else "?"
+        if w > drop_size and h > drop_size:
+            keep.append(i)
+        else:
+            log.debug(
+                _LOG_PREFIX,
+                f"  Drop-size filter [DROP] #{i}: '{lbl}' size={w:.0f}x{h:.0f} <= min={drop_size}px",
+            )
+
+    if len(keep) == len(bboxes):
+        return data, instance_masks
+
+    log.debug(
+        _LOG_PREFIX,
+        f"Drop-size filter: {len(bboxes) - len(keep)}/{len(bboxes)} dropped (min_size={drop_size}px)",
+    )
+    return detection_regions.subset(data, instance_masks, keep)
+
+
+def _apply_confidence_filter(data, instance_masks, confidence):
+    # Filter detections below confidence threshold.
+    # Only needed for Florence/Qwen — YOLO applies confidence internally.
+    if confidence <= 0.0:
+        return data, instance_masks
+
+    bboxes = data.get("bboxes", [])
+    labels = data.get("labels", [])
+    confidences_list = data.get("confidences", [])
+    if not confidences_list:
+        return data, instance_masks
+
+    keep = [i for i, c in enumerate(confidences_list) if c >= confidence]
+    if len(keep) == len(bboxes):
+        return data, instance_masks
+
+    for i, c in enumerate(confidences_list):
+        lbl = labels[i] if i < len(labels) else "?"
+        status = "KEEP" if i in keep else "DROP"
+        log.debug(
+            _LOG_PREFIX,
+            f"  Confidence filter [{status}] #{i}: '{lbl}' conf={c:.2f} vs threshold={confidence:.2f}",
+        )
+    log.debug(
+        _LOG_PREFIX,
+        f"Confidence filter: {len(bboxes) - len(keep)}/{len(bboxes)} dropped (threshold={confidence:.2f})",
+    )
+
+    return detection_regions.subset(data, instance_masks, keep)
+
+
+# ============================================================================
+# Node Class
+# ============================================================================
+
+
+class LoaderDetectionPipe(LanguagePanel, io.ComfyNode):
+    SETTINGS_INPUT = "pipe"
+    PANEL_KIND = "detection"
+
+    @classmethod
+    def _engine_schema(cls):
+        models = get_detection_model_list()
+        defaults = load_defaults()
+        det_tasks = get_detection_task_names()
+
+        main_fields = settings_fields("detection", models=models, task_names=det_tasks, defaults=defaults)
+        checkpoints = sam2_masks.checkpoints()
+        sam3_checkpoints = sam3_masks.checkpoints()
+
+        return io.Schema(
+            node_id="Smart Detection (Pipe) [RvTools]",
+            display_name="Smart Detection (Pipe)",
+            search_aliases=["Smart Detection", "YOLO", "VLM Detection", "WD14"],
+            category=CATEGORY.MAIN.value + CATEGORY.LOADER.value,
+            description="Detection with Florence-2, Qwen VL, native ComfyUI vision encoders and YOLO. "
+            "Optionally segment selected regions with SAM2 or SAM3. "
+            + ("Connect Smart Detection Prompt Pipe upstream and IO Smart Detection for images, masks, SEGS and data."),
+            inputs=[
+                # ── Mode options ──
+                io.Boolean.Input(
+                    "cleanup",
+                    default=True,
+                    socketless=True,
+                    tooltip="VRAM garbage collection — clear VRAM cache and run Python garbage collection before loading the model.",
+                ),
+                io.Boolean.Input(
+                    "keep_model_loaded",
+                    default=False,
+                    socketless=True,
+                    tooltip="Keep the detection model cached in VRAM between runs to skip loading/unloading latency (highly recommended for performance).",
+                ),
+                io.Boolean.Input(
+                    "enable_preview_boxes",
+                    default=True,
+                    socketless=True,
+                    tooltip="Superimpose colored bounding box outlines and text labels onto the output preview image.",
+                ),
+                # ── Model selection ──────────────────────────────────────
+                main_fields["model_name"],
+                main_fields["quantization"],
+                main_fields["task"],
+                main_fields["user_input"],
+                # ── Detection parameters ──────────────────────────────
+                main_fields["confidence"],
+                main_fields["nms_iou_threshold"],
+                main_fields["detection_filter"],
+                io.Int.Input(
+                    "drop_size",
+                    default=int(defaults.get("drop_size", 10)),
+                    min=1,
+                    max=8192,
+                    step=1,
+                    tooltip="Minimum width or height (in pixels) for a bounding box. Smaller boxes are discarded (helps filter out tiny noise).",
+                ),
+                io.Float.Input(
+                    "crop_factor",
+                    default=float(defaults.get("crop_factor", 3.0)),
+                    min=1.0,
+                    max=100.0,
+                    step=0.1,
+                    tooltip="Scale factor to expand the cropped region around detected objects when outputting to Impact Pack SEGS. "
+                    "A value of 3.0 captures 3x the box size.",
+                ),
+                io.Int.Input(
+                    "dilation",
+                    default=int(defaults.get("dilation", 0)),
+                    min=-512,
+                    max=512,
+                    step=1,
+                    tooltip="Expand (positive values) or shrink (negative values) the boundaries of the output mask by a set number of pixels.",
+                ),
+                main_fields["select_index"],
+                *detection_regions.controls(),
+                # Preserve the original enable/guidance keys and each family's saved checkpoint.
+                io.Boolean.Input(
+                    "sam2_enabled",
+                    optional=True,
+                    default=False,
+                    tooltip="Segment each selected box with SAM2 or SAM3. Off keeps the detector’s own masks.",
+                ),
+                io.Combo.Input(
+                    "sam_family",
+                    optional=True,
+                    options=["SAM2", "SAM3"],
+                    default="SAM2",
+                    tooltip="Choose SAM2 or ComfyUI’s native SAM3 image segmentation.",
+                ),
+                io.Combo.Input(
+                    "sam2_model",
+                    optional=True,
+                    options=checkpoints,
+                    default=checkpoints[0] if checkpoints else sam2_masks.DEFAULT,
+                    tooltip="Local SAM2 or SAM2.1 Hiera checkpoint in models/sam2. No automatic download.",
+                ),
+                io.Combo.Input(
+                    "sam3_model",
+                    optional=True,
+                    options=sam3_checkpoints,
+                    default=sam3_checkpoints[0] if sam3_checkpoints else sam3_masks.DEFAULT,
+                    tooltip="Local SAM3 or SAM3.1 safetensors in models/sam3 or a SAM3-named file in models/checkpoints.",
+                ),
+                io.Combo.Input(
+                    "sam2_guidance",
+                    optional=True,
+                    options=[sam_masks.BOX, sam_masks.CENTER],
+                    default=sam_masks.CENTER,
+                    tooltip="SAM uses the detected box automatically. Box + center adds a foreground point at its center.",
+                ),
+                # ── Advanced widgets (hidden by default) ──────────────
+                io.Combo.Input(
+                    "device",
+                    options=["auto", "cuda", "cpu", "mps"],
+                    default=str(defaults.get("device", "cuda")),
+                    tooltip="Hardware device to load the model onto. "
+                    "Use 'auto' to prefer CUDA/ROCm and let Florence-2 fall back "
+                    "to CPU when native GPU precision cannot safely fit; explicit "
+                    "'cuda', 'mps', and 'cpu' selections remain strict.",
+                ),
+                io.Int.Input(
+                    "num_beams",
+                    default=int(defaults.get("num_beams", 1)),
+                    min=1,
+                    max=10,
+                    step=1,
+                    tooltip="Number of parallel paths explored during beam search. "
+                    "Values > 1 produce higher quality text/grounding but are significantly slower. Set to 1 for standard sampling.",
+                ),
+                io.Boolean.Input(
+                    "do_sample",
+                    default=bool(defaults.get("do_sample", True)),
+                    tooltip="When enabled, uses probabilistic sampling (temperature, top_p, top_k). "
+                    "When disabled, uses greedy decoding (always picking the most likely next word, ignoring temperature).",
+                ),
+                io.Boolean.Input(
+                    "use_torch_compile",
+                    default=bool(defaults.get("use_torch_compile", False)),
+                    tooltip="JIT compiles the model using PyTorch 2.x compile. "
+                    "Increases initial startup/load time (~1-3 minutes first run) but speeds up subsequent inference runs.",
+                ),
+                io.Boolean.Input(
+                    "convert_to_bboxes",
+                    default=bool(defaults.get("convert_to_bboxes", False)),
+                    tooltip="Florence-2 only: Convert quad/polygon coordinates (which outline precise shapes) to standard rectangular bounding boxes.",
+                ),
+                io.Float.Input(
+                    "temperature",
+                    default=float(defaults.get("temperature", 0.7)),
+                    min=0.1,
+                    max=2.0,
+                    step=0.1,
+                    tooltip="Controls randomness for generative VLMs: higher values (e.g. 0.8+) make output more creative/diverse; "
+                    "lower values make it more deterministic. Florence-2 ignores this.",
+                ),
+                io.Float.Input(
+                    "top_p",
+                    default=float(defaults.get("top_p", 0.9)),
+                    min=0.1,
+                    max=1.0,
+                    step=0.05,
+                    tooltip="Nucleus sampling: limits generation to the top cumulative probability tokens (e.g. 0.9 keeps top 90% likely words). "
+                    "Filters out low-probability gibberish. Florence-2 ignores this.",
+                ),
+                io.Int.Input(
+                    "top_k",
+                    default=int(defaults.get("top_k", 50)),
+                    min=0,
+                    max=1000,
+                    step=1,
+                    tooltip="Limits generation to the top K most likely next words. Lower values (e.g. 40) make output more focused; 0 disables it. Florence-2 ignores this.",
+                ),
+                io.Float.Input(
+                    "repetition_penalty",
+                    default=float(defaults.get("repetition_penalty", 1.0)),
+                    min=1.0,
+                    max=2.0,
+                    step=0.1,
+                    tooltip="Penalizes repeating the same phrases or words. Values > 1.0 (e.g. 1.1 or 1.2) help reduce loops. Florence-2 ignores this.",
+                ),
+                # ── Seed policy is resolved by the panel ──
+                io.Int.Input(
+                    "seed",
+                    default=0,
+                    min=0,
+                    max=2**64 - 1,
+                    step=1,
+                    tooltip="Controls generation reproducibility. Use specific values for deterministic output:\n"
+                    "• -1: Randomize the seed on every execution\n"
+                    "• -2: Increment the seed by 1 after each run\n"
+                    "• -3: Decrement the seed by 1 after each run",
+                ),
+            ],
+            is_input_list=True,
+            outputs=[
+                io.Custom("PIPE").Output(
+                    "pipe", tooltip="One detection batch. Connect to IO Smart Detection or IO Detailer."
+                ),
+            ],
+            hidden=[io.Hidden.prompt, io.Hidden.extra_pnginfo, io.Hidden.unique_id],
+        )
+
+    @classmethod
+    @with_execution_cleanup(_LOG_PREFIX)
+    def _execute_engine(
+        cls,
+        *,
+        image,
+        device,
+        crop_factor,
+        dilation,
+        sam2_enabled=False,
+        sam_family="SAM2",
+        sam2_model=sam2_masks.DEFAULT,
+        sam3_model=sam3_masks.DEFAULT,
+        sam2_guidance=sam_masks.CENTER,
+        **settings,
+    ):
+        options = {
+            key: _unwrap_scalar(settings.pop(key, default), default)
+            for key, default in detection_regions.DEFAULTS.items()
+        }
+        frames = flatten_images(image)
+        refine = _unwrap_scalar(sam2_enabled, False)
+        # Release the detector before reserving SAM memory, unless Keep loaded
+        # was explicitly requested. Use unannotated frames for segmentation.
+        result = cls._detect(
+            flat_images=frames,
+            device=device,
+            crop_factor=crop_factor,
+            dilation=dilation,
+            defer_masks=refine,
+            options=options,
+            **settings,
+        )
+        previews, masks, segs, data = result.result
+        if refine:
+            sam_masks.refine(
+                frames,
+                masks,
+                segs,
+                data,
+                family=_unwrap_scalar(sam_family),
+                sam2_model=_unwrap_scalar(sam2_model),
+                sam3_model=_unwrap_scalar(sam3_model),
+                guidance=_unwrap_scalar(sam2_guidance),
+                device=_unwrap_scalar(device),
+                crop_factor=_unwrap_scalar(crop_factor),
+                dilation=_unwrap_scalar(dilation),
+            )
+        detection_regions.process(frames, masks, segs, options, _unwrap_scalar(device), _unwrap_scalar(crop_factor))
+        return io.NodeOutput({"image": frames, "preview": previews, "mask": masks, "segs": segs, "data": data})
+
+    @classmethod
+    @with_execution_cleanup(_LOG_PREFIX)
+    @task_scope()
+    def _detect(
+        cls,
+        # Mode options
+        cleanup,
+        keep_model_loaded,
+        enable_preview_boxes,
+        # Model selection
+        model_name,
+        quantization,
+        task,
+        user_input,
+        # Detection params
+        confidence,
+        nms_iou_threshold,
+        detection_filter,
+        drop_size,
+        crop_factor,
+        dilation,
+        select_index,
+        seed,
+        # Advanced
+        device,
+        num_beams,
+        do_sample,
+        use_torch_compile,
+        convert_to_bboxes,
+        temperature,
+        top_p,
+        top_k,
+        repetition_penalty,
+        # Image
+        flat_images,
+        defer_masks,
+        options,
+    ):
+        start_time = time.time()
+
+        # Unwrap list inputs
+        cleanup = _unwrap_scalar(cleanup, True)
+        keep_model_loaded = _unwrap_scalar(keep_model_loaded, False)
+        enable_preview_boxes = _unwrap_scalar(enable_preview_boxes, True)
+        model_name = _unwrap_scalar(model_name, "")
+        quantization = _unwrap_scalar(quantization, "")
+        task = _unwrap_scalar(task, "")
+        user_input = _unwrap_scalar(user_input, "")
+        confidence = _unwrap_scalar(confidence, 0.5)
+        nms_iou_threshold = _unwrap_scalar(nms_iou_threshold, 0.5)
+        detection_filter = _unwrap_scalar(detection_filter, 0.8)
+        drop_size = _unwrap_scalar(drop_size, 10)
+        crop_factor = _unwrap_scalar(crop_factor, 3.0)
+        dilation = _unwrap_scalar(dilation, 0)
+        select_index = _unwrap_scalar(select_index, -1)
+        seed = _unwrap_scalar(seed, 0)
+        device = _unwrap_scalar(device, "cuda")
+        num_beams = _unwrap_scalar(num_beams, 1)
+        do_sample = _unwrap_scalar(do_sample, True)
+        use_torch_compile = _unwrap_scalar(use_torch_compile, False)
+        convert_to_bboxes = _unwrap_scalar(convert_to_bboxes, False)
+        temperature = _unwrap_scalar(temperature, 0.7)
+        top_p = _unwrap_scalar(top_p, 0.9)
+        top_k = _unwrap_scalar(top_k, 50)
+        repetition_penalty = _unwrap_scalar(repetition_penalty, 1.0)
+
+        # ── Persist user-tweaked defaults ──────────────────────
+        _persist_defaults(
+            confidence=confidence,
+            nms_iou_threshold=nms_iou_threshold,
+            detection_filter=detection_filter,
+            drop_size=drop_size,
+            crop_factor=crop_factor,
+            dilation=dilation,
+            select_index=select_index,
+            device=device,
+            num_beams=num_beams,
+            do_sample=do_sample,
+            use_torch_compile=use_torch_compile,
+            convert_to_bboxes=convert_to_bboxes,
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+        )
+
+        # ── 1. Registry lookup ──────────────────────────────────
+        entry = get_model_entry(model_name)
+        if entry is None:
+            raise ValueError(f"Model '{model_name}' not found in registry")
+
+        selected_tasks = validate_plan([task], entry, "detection")
+        task_definition = selected_tasks[0] if selected_tasks else None
+        if task_definition is not None:
+            task = task_definition.id
+        backend = entry["backend"]
+        repo_id = entry.get("repo_id", "")
+        name = entry["name"]
+        family_str = entry.get("family", "")
+        loading_method = _BACKEND_TO_METHOD.get(backend, "Transformers")
+        if backend == "comfyui":
+            if not entry.get("has_vision", False):
+                raise ValueError("Smart Detection requires an encoder with vision weights.")
+            if handler(task) not in {"grounding", "region_caption"}:
+                raise ValueError(
+                    "Native vision encoders support Caption to Phrase Grounding or Region Caption for detection."
+                )
+
+        log.msg(
+            _LOG_PREFIX,
+            f"Model: {model_name} | family={family_str} | backend={backend}",
+        )
+
+        if not flat_images:
+            raise ValueError("No input images provided for detection")
+
+        # ── 3. Pre-validate ─────────────────────────────────────
+        if (
+            family_str != "YOLO"
+            and task_definition is not None
+            and task_definition.definition["input"]["text"] == "required"
+            and (not user_input or not user_input.strip())
+        ):
+            raise ValueError(f"user_input is required for '{task}' — describe what to detect")
+
+        # ── 4. Model Loading (loaded once before the loop) ─────
+        register_execution_cleanup(_selective_cleanup)
+        instance = None
+        model_path = ""
+        cleanup_state = {"instance": None}
+
+        if family_str == "YOLO":
+            filename = entry.get("filename", name)
+            if not isinstance(filename, str):
+                filename = str(filename) if filename is not None else ""
+            model_path = resolve_yolo_model_path(filename, entry.get("detection_type", "bbox"))
+            enforce_registry_provenance = bool(
+                entry.get("revision") is not None or entry.get("expected_sha256") is not None
+            )
+            if model_path is None or enforce_registry_provenance:
+                try:
+                    model_path = _ensure_downloaded(
+                        entry,
+                        local_model_path=model_path,
+                    )
+                except FileNotFoundError:
+                    log.warning(
+                        _LOG_PREFIX,
+                        f"YOLO model '{filename}' not found locally or online — skipping detection.",
+                        notify=True,
+                    )
+                    empty_data = {
+                        "bboxes": [],
+                        "labels": [],
+                        "error": f"Model '{filename}' not found",
+                    }
+                    return io.NodeOutput(
+                        flat_images,
+                        [torch.zeros((1, *frame.shape[1:3]), dtype=torch.float32) for frame in flat_images],
+                        [(tuple(frame.shape[1:3]), []) for frame in flat_images],
+                        [empty_data] * len(flat_images),
+                    )
+                import comfy.utils
+
+                comfy.utils.ProgressBar(1).update_absolute(0, 1)
+            if not keep_model_loaded:
+                register_execution_cleanup(unload_yolo_model)
+            yolo_model = load_yolo_model(model_path, device=device)
+
+        elif family_str == "Florence":
+            model_path, needs_download = _resolve_model_path(entry)
+            enforce_registry_provenance = bool(
+                entry.get("revision") is not None or entry.get("expected_sha256") is not None
+            )
+            if needs_download or enforce_registry_provenance:
+                if needs_download:
+                    log.msg(_LOG_PREFIX, f"Downloading Florence model: {repo_id}")
+                model_path = _ensure_downloaded(
+                    entry,
+                    local_model_path=None if needs_download else model_path,
+                )
+                import comfy.utils
+
+                comfy.utils.ProgressBar(1).update_absolute(0, 1)
+
+            if not keep_model_loaded:
+                register_execution_cleanup(
+                    lambda: _cleanup_model(
+                        loading_method=loading_method,
+                        keep_model_loaded=keep_model_loaded,
+                        model_path=model_path,
+                        instance=cleanup_state["instance"],
+                    )
+                )
+
+            ctx = TemplateContext.from_widgets(
+                model_family="Florence",
+                model_type="",
+                loading_method="Transformers",
+                quantization="auto",
+                attention_mode="auto",
+                repo_id=repo_id,
+                local_path=model_path,
+                quantized=False,
+                default_task="",
+                has_vision=True,
+                max_tokens=4096,
+                context_size=4096,
+            )
+            model_obj, processor, model_type = load_model_with_backend(
+                loading_method="Transformers",
+                model_family="Florence",
+                model_path=model_path,
+                ctx=ctx,
+                quantization="auto",
+                attention_mode="auto",
+                device=device,
+                memory_cleanup=cleanup,
+                keep_model_loaded=keep_model_loaded,
+                use_torch_compile=use_torch_compile,
+                repo_id=repo_id,
+                revision=entry.get("revision"),
+                expected_sha256=entry.get("expected_sha256"),
+            )
+            cleanup_state["instance"] = model_obj
+            instance = _Wrapper(
+                model=model_obj,
+                processor=processor,
+                model_type=model_type,
+                is_gguf=False,
+                is_quantized=False,
+                keep_model_loaded=keep_model_loaded,
+                dtype=getattr(model_obj, "dtype", torch.float16),
+            )
+            cleanup_state["instance"] = instance
+
+        elif family_str == "Qwen" or backend == "comfyui":
+            model_path, needs_download = _resolve_model_path(entry, quantization if backend in _GGUF_BACKENDS else None)
+            enforce_registry_provenance = bool(
+                backend in ("transformers", "gguf", "llamacpp")
+                and (entry.get("revision") is not None or entry.get("expected_sha256") is not None)
+            )
+            if needs_download or enforce_registry_provenance:
+                if needs_download:
+                    log.msg(_LOG_PREFIX, f"Downloading Qwen model: {repo_id}")
+                model_path = _ensure_downloaded(
+                    entry,
+                    quantization if backend in _GGUF_BACKENDS else None,
+                    local_model_path=None if needs_download else model_path,
+                )
+                import comfy.utils
+
+                comfy.utils.ProgressBar(1).update_absolute(0, 1)
+
+            if not keep_model_loaded:
+                register_execution_cleanup(
+                    lambda: _cleanup_model(
+                        loading_method=loading_method,
+                        keep_model_loaded=keep_model_loaded,
+                        model_path=model_path,
+                        instance=cleanup_state["instance"],
+                    )
+                )
+
+            ctx = TemplateContext.from_widgets(
+                model_family=family_str,
+                model_type="",
+                loading_method=loading_method,
+                quantization=quantization if backend in _GGUF_BACKENDS else "auto",
+                attention_mode="auto",
+                repo_id=repo_id,
+                local_path=model_path,
+                quantized=False,
+                default_task="",
+                has_vision=True,
+                max_tokens=4096,
+                context_size=8192,
+            )
+            if backend == "ollama":
+                ctx.update(model_source="Ollama", ollama_model=repo_id)
+            if backend in _GGUF_BACKENDS and entry.get("mmproj"):
+                mmproj_path = _resolve_mmproj_path(entry, model_path)
+                if mmproj_path:
+                    ctx.mmproj_path = mmproj_path
+
+            n_batch = int(load_defaults().get("n_batch", 512)) if backend == "gguf" else 512
+            model_obj, processor, model_type = load_model_with_backend(
+                loading_method=loading_method,
+                model_family=family_str,
+                model_path=model_path,
+                ctx=ctx,
+                quantization=quantization if backend in _GGUF_BACKENDS else "auto",
+                attention_mode="auto",
+                device=device,
+                context_size=8192,
+                n_batch=n_batch,
+                memory_cleanup=cleanup,
+                keep_model_loaded=keep_model_loaded,
+                use_torch_compile=use_torch_compile,
+                repo_id=repo_id,
+                revision=entry.get("revision"),
+                expected_sha256=entry.get("expected_sha256"),
+                text_encoder_entry=entry
+                if backend == "comfyui" or entry.get("_registry_origin") == "text_encoders"
+                else None,
+            )
+            cleanup_state["instance"] = model_obj
+            if getattr(model_obj, "is_comfyui", False):
+                instance = model_obj
+            elif (
+                hasattr(model_obj, "is_vllm")
+                or hasattr(model_obj, "is_sglang")
+                or hasattr(model_obj, "is_ollama")
+                or hasattr(model_obj, "is_llamacpp_docker")
+            ):
+                instance = model_obj
+                instance.model_type = model_type
+            else:
+                instance = _Wrapper(
+                    model=model_obj,
+                    processor=processor,
+                    model_type=model_type,
+                    is_gguf=(backend == "gguf"),
+                    is_quantized=(ctx.quantization not in (None, "auto", "fp16", "bf16", "fp32")),
+                    keep_model_loaded=keep_model_loaded,
+                    chat_handler_ref=getattr(model_obj, "_rvtools_chat_handler", None),
+                )
+            cleanup_state["instance"] = instance
+        else:
+            raise ValueError(f"Unsupported model family: {family_str}")
+
+        # ── 5. Run Slicing / Detection Loop ──────────────────
+        out_images = []
+        out_masks = []
+        out_segs = []
+        out_datas = []
+        queries = split_grounding_queries(task, user_input) if family_str != "YOLO" else []
+
+        for run_idx, single_image in enumerate(flat_images):
+            # Prep single image PIL and shape parameters
+            pil_image = tensor_to_pil(single_image)
+            if pil_image is None:
+                raise ValueError("Failed to convert input tensor to PIL Image")
+            image_h, image_w = pil_image.height, pil_image.width
+
+            empty_mask = torch.zeros((1, image_h, image_w), dtype=torch.float32)
+            empty_segs = ((image_h, image_w), [])
+
+            # Florence Text-Mode fast-path
+            if family_str == "Florence" and not florence_operation(task_definition.florence_id).spatial:
+                result_text, _ = _generate_florence_detection(
+                    instance,
+                    single_image,
+                    task,
+                    user_input,
+                    max_tokens=4096,
+                    num_beams=num_beams,
+                    do_sample=do_sample,
+                    seed=seed,
+                    repetition_penalty=repetition_penalty,
+                    convert_to_bboxes=False,
+                    context_size=4096,
+                    detection_filter_threshold=detection_filter,
+                    nms_iou_threshold=nms_iou_threshold,
+                )
+                text_data = {
+                    "bboxes": [],
+                    "labels": [],
+                    "text": result_text,
+                    "coord_range": 0,
+                    "backend": "Florence-2",
+                    "model": name,
+                    "task": task,
+                }
+                out_images.append(single_image)
+                out_masks.append(empty_mask)
+                out_segs.append(empty_segs)
+                out_datas.append(text_data)
+                continue
+
+            # Run Inference
+            data = {}
+            instance_masks = []
+            nms_groups = None
+
+            if family_str == "YOLO":
+                _, data, instance_masks = detect_yolo(yolo_model, pil_image, confidence=confidence, device=device)
+                data, instance_masks = _filter_yolo_by_class(data, instance_masks, user_input)
+            else:
+                query_results = []
+                for query in queries:
+                    if family_str == "Florence":
+                        _, data = _generate_florence_detection(
+                            instance,
+                            single_image,
+                            task,
+                            query,
+                            max_tokens=4096,
+                            num_beams=num_beams,
+                            do_sample=do_sample,
+                            seed=seed,
+                            repetition_penalty=repetition_penalty,
+                            convert_to_bboxes=convert_to_bboxes,
+                            context_size=4096,
+                            detection_filter_threshold=detection_filter,
+                            nms_iou_threshold=nms_iou_threshold,
+                        )
+                        data.setdefault("backend", "Florence-2")
+                    else:
+                        _, data, _, _ = _generate_qwen_detection(
+                            instance,
+                            single_image,
+                            task,
+                            query,
+                            max_tokens=4096,
+                            temperature=temperature,
+                            top_p=top_p,
+                            top_k=top_k,
+                            seed=seed,
+                            num_beams=num_beams,
+                            do_sample=do_sample,
+                            repetition_penalty=repetition_penalty,
+                            context_size=8192,
+                            backend=backend,
+                        )
+                        data.setdefault("backend", "ComfyUI" if backend == "comfyui" else "Qwen")
+                    data, _ = _apply_confidence_filter(data, [], confidence)
+                    query_results.append(data)
+                data, nms_groups = merge_grounding_results(query_results, (image_w, image_h))
+                data.setdefault("coord_range", 0)
+                data.setdefault("model", name)
+                data.setdefault("task", task)
+
+            # Filtering & Post-process
+            data = scale_normalized_detection_to_pixels(data, (image_w, image_h))
+            bboxes = data.get("bboxes", [])
+            if not bboxes:
+                # No detections
+                out_images.append(single_image)
+                out_masks.append(empty_mask)
+                out_segs.append(empty_segs)
+                empty_data = dict(data)
+                empty_data.setdefault("bboxes", [])
+                empty_data.setdefault("labels", [])
+                out_datas.append(empty_data)
+                continue
+
+            # NMS filter
+            nms_bboxes, nms_labels, keep_indices = nms_filter(
+                data["bboxes"],
+                data.get("labels", []),
+                nms_iou_threshold,
+                groups=nms_groups,
+            )
+            data, instance_masks = detection_regions.subset(data, instance_masks, keep_indices)
+            data["bboxes"] = nms_bboxes
+            data["labels"] = nms_labels
+
+            # Area filter
+            if family_str != "YOLO":
+                data, instance_masks = _apply_detection_filter(data, instance_masks, detection_filter, image_h, image_w)
+
+            # Drop size filter
+            data, instance_masks = _apply_drop_size(data, instance_masks, drop_size)
+
+            if not data.get("bboxes"):
+                out_images.append(single_image)
+                out_masks.append(empty_mask)
+                out_segs.append(empty_segs)
+                out_datas.append(data)
+                continue
+
+            # Refine only detections that survive filtering and selection.
+            output_data, output_masks = detection_regions.select(
+                data, instance_masks, image_h, image_w, crop_factor, select_index, options
+            )
+            if defer_masks:
+                mask_tensor, output_segs = empty_mask, empty_segs
+            else:
+                output_segs = build_segs(output_data, image_h, image_w, crop_factor, dilation, output_masks)
+                mask_tensor = combined_mask(image_h, image_w, output_data, output_masks)
+
+            # Image preview output with box overlay
+            preview_data = output_data if options["selection"] == "Ordered" else data
+            if enable_preview_boxes and preview_data.get("bboxes"):
+                image_out = draw_bboxes(single_image, preview_data)
+            else:
+                image_out = single_image
+
+            out_images.append(image_out)
+            out_masks.append(mask_tensor)
+            out_segs.append(output_segs)
+            out_datas.append(output_data)
+
+        # ── 10. Logging ──────────────────────────────────────────
+        total_detections = sum(len(d.get("bboxes", [])) for d in out_datas)
+        elapsed = time.time() - start_time
+        log.msg(
+            _LOG_PREFIX,
+            f"Done ({elapsed:.1f}s) — processed {len(flat_images)} images, {total_detections} total detections",
+        )
+
+        return io.NodeOutput(out_images, out_masks, out_segs, out_datas)
+
+
+# ============================================================================
+# Persist-on-Execute
+# ============================================================================
+
+
+def _persist_defaults(**kwargs):
+    # Compare current values against stored defaults and save changes.
+    # Only writes if at least one value differs.
+    defaults = load_defaults()
+    updates = {key: value for key, value in kwargs.items() if defaults.get(key) != value}
+    if updates:
+        save_defaults(updates)

@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "id": "builtin.minimax-music-3-conversion",
+  "name": "MiniMax Music 3 Conversion",
+  "description": "Prepare the MiniMax Music 3 caption for an existing song without replacing its lyrics.",
+  "group": "creative",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [
+    "minimax_music_3_convert"
+  ],
+  "input": {
+    "text": "optional",
+    "images": "optional",
+    "sequence": true,
+    "query": "single"
+  },
+  "handler": "chat",
+  "result_format": "Task default",
+  "florence_operation": null,
+  "instructions": "Write only the requested musical direction for MiniMax Music 3. The application keeps the source lyrics, language, repetitions, line breaks and section order. Never output, translate or rewrite the lyrics. Use the full source including title, tempo, production notes, performance hints and any structure summary. Honor explicit musical constraints. Use supporting visual observations only for unspecified mood or instrumentation.\n\nFor musical direction, give only the requested sections. Global Metadata covers genre, meter, BPM, key, mood and production. Vocal Details covers voice, timbre, sung language, delivery and harmonies. For instrumental music begin Vocal Details with \"Instrumental, no vocals.\" Arrangement covers instruments, groove and section development in the order of the song. Put performance hints in the direction. Each requested section starts on its own line. Use English unless a different language is requested for the direction. Return plain text with real line breaks and omit commentary.",
+  "template": "",
+  "internal": true,
+  "enabled": true
+}

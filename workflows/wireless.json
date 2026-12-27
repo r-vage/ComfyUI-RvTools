@@ -1,0 +1,1110 @@
+{
+  "id": "8648de8b-4bfb-4a55-8c3b-77ab4a4b9f20",
+  "revision": 0,
+  "last_node_id": 19,
+  "last_link_id": 14,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "EmptyImage",
+      "pos": [
+        40,
+        534
+      ],
+      "size": [
+        290,
+        170
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "inputs": [
+        {
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "batch_size",
+          "name": "batch_size",
+          "type": "INT",
+          "widget": {
+            "name": "batch_size"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "color",
+          "name": "color",
+          "type": "INT",
+          "widget": {
+            "name": "color"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        768,
+        384,
+        1,
+        599875
+      ],
+      "widgets_values_named": {
+        "width": 768,
+        "height": 384,
+        "batch_size": 1,
+        "color": 599875
+      }
+    },
+    {
+      "id": 2,
+      "type": "Text Image with FX [RvTools]",
+      "pos": [
+        395,
+        534
+      ],
+      "size": [
+        410,
+        485
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Text Image with FX [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "background_image",
+          "name": "background_image",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "localized_name": "text_input",
+          "name": "text_input",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            2
+          ]
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"07\",\"font_file\":\"Oswald-Bold.ttf\",\"font_size\":172,\"text_scale\":100,\"text_color\":\"#ecf8ff\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"center\",\"margin_x\":20,\"margin_y\":10},\"stroke\":null,\"glow\":{\"glow_intensity\":3,\"glow_range\":12,\"glow_blur\":15,\"glow_inner_color\":\"#32b8eb\",\"glow_outer_color\":\"#0059be\"},\"shadow\":null}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"07\",\"font_file\":\"Oswald-Bold.ttf\",\"font_size\":172,\"text_scale\":100,\"text_color\":\"#ecf8ff\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"center\",\"margin_x\":20,\"margin_y\":10},\"stroke\":null,\"glow\":{\"glow_intensity\":3,\"glow_range\":12,\"glow_blur\":15,\"glow_inner_color\":\"#32b8eb\",\"glow_outer_color\":\"#0059be\"},\"shadow\":null}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 3,
+      "type": "SetNode",
+      "pos": [
+        715,
+        1180
+      ],
+      "size": [
+        235,
+        77
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "SetNode",
+        "aux_id": "kijai/ComfyUI-KJNodes",
+        "previousName": "Plate"
+      },
+      "inputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "Plate"
+      ],
+      "widgets_values_named": {
+        "Constant": "Plate"
+      },
+      "title": "Set_Plate"
+    },
+    {
+      "id": 4,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        800
+      ],
+      "size": [
+        285,
+        320
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "**Queue** for the labelled night sign. Try both switches above, then queue after each change.\n\nA KJNodes Set names the image. A Get reads it in another group. Mode Bridge controls which setters participate."
+      ],
+      "widgets_values_named": {
+        "text": "**Queue** for the labelled night sign. Try both switches above, then queue after each change.\n\nA KJNodes Set names the image. A Get reads it in another group. Mode Bridge controls which setters participate."
+      },
+      "color": "#195776",
+      "bgcolor": "#112637",
+      "title": "KJNodes required"
+    },
+    {
+      "id": 5,
+      "type": "GetNode",
+      "pos": [
+        1070,
+        112
+      ],
+      "size": [
+        235,
+        77
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "GetNode",
+        "aux_id": "kijai/ComfyUI-KJNodes"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "widgets_values": [
+        "Plate"
+      ],
+      "widgets_values_named": {
+        "Constant": "Plate"
+      },
+      "title": "Get_Plate"
+    },
+    {
+      "id": 6,
+      "type": "Text Image with FX [RvTools]",
+      "pos": [
+        1370,
+        112
+      ],
+      "size": [
+        410,
+        520
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Text Image with FX [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "background_image",
+          "name": "background_image",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 3
+        },
+        {
+          "localized_name": "text_input",
+          "name": "text_input",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"NORTH PIER    /    LAST FERRY\",\"font_file\":\"ShareTechMono-Regular.ttf\",\"font_size\":29,\"text_scale\":100,\"text_color\":\"#ffbc68\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"bottom_center\",\"margin_x\":20,\"margin_y\":32},\"stroke\":null,\"glow\":null,\"shadow\":null}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"NORTH PIER    /    LAST FERRY\",\"font_file\":\"ShareTechMono-Regular.ttf\",\"font_size\":29,\"text_scale\":100,\"text_color\":\"#ffbc68\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"bottom_center\",\"margin_x\":20,\"margin_y\":32},\"stroke\":null,\"glow\":null,\"shadow\":null}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 7,
+      "type": "SetNode",
+      "pos": [
+        1840,
+        115
+      ],
+      "size": [
+        235,
+        77
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "SetNode",
+        "aux_id": "kijai/ComfyUI-KJNodes",
+        "previousName": "Labelled"
+      },
+      "inputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "widgets_values": [
+        "Labelled"
+      ],
+      "widgets_values_named": {
+        "Constant": "Labelled"
+      },
+      "title": "Set_Labelled"
+    },
+    {
+      "id": 8,
+      "type": "Mode Bridge Get [RvTools]",
+      "pos": [
+        1840,
+        295
+      ],
+      "size": [
+        260,
+        90
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#005a88",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Mode Bridge Get [RvTools]",
+        "bridgeName": "Add label"
+      },
+      "inputs": [
+        {
+          "name": " ",
+          "type": "*",
+          "link": 5
+        }
+      ],
+      "outputs": [],
+      "widgets_values": [
+        "Add label"
+      ],
+      "widgets_values_named": {
+        "bridge name": "Add label"
+      },
+      "color": "#005a88",
+      "bgcolor": "#1a1a1a",
+      "title": "Get: Add label"
+    },
+    {
+      "id": 9,
+      "type": "Mode Bridge Set [RvTools]",
+      "pos": [
+        40,
+        103
+      ],
+      "size": [
+        255,
+        90
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#005a88",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Mode Bridge Set [RvTools]",
+        "bridgeName": "Add label",
+        "previousBridgeName": "Add label"
+      },
+      "inputs": [
+        {
+          "name": " ",
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": "#08a",
+          "color_on": "#0Cf",
+          "localized_name": "oc",
+          "name": "oc",
+          "type": "*",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "widgets_values": [
+        "Add label"
+      ],
+      "widgets_values_named": {
+        "bridge name": "Add label"
+      },
+      "color": "#005a88",
+      "bgcolor": "#1a1a1a",
+      "title": "Add label"
+    },
+    {
+      "id": 10,
+      "type": "GetNode",
+      "pos": [
+        1070,
+        510
+      ],
+      "size": [
+        235,
+        77
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "GetNode",
+        "aux_id": "kijai/ComfyUI-KJNodes"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "widgets_values": [
+        "Plate"
+      ],
+      "widgets_values_named": {
+        "Constant": "Plate"
+      },
+      "title": "Get_Plate"
+    },
+    {
+      "id": 11,
+      "type": "ImageInvert",
+      "pos": [
+        1070,
+        640
+      ],
+      "size": [
+        235,
+        55
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "ImageInvert"
+      },
+      "inputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            7
+          ]
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "SetNode",
+      "pos": [
+        1840,
+        490
+      ],
+      "size": [
+        235,
+        77
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 2,
+      "properties": {
+        "Node name for S&R": "SetNode",
+        "aux_id": "kijai/ComfyUI-KJNodes",
+        "previousName": "Daylight"
+      },
+      "inputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "link": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            8
+          ]
+        }
+      ],
+      "widgets_values": [
+        "Daylight"
+      ],
+      "widgets_values_named": {
+        "Constant": "Daylight"
+      },
+      "title": "Set_Daylight"
+    },
+    {
+      "id": 13,
+      "type": "Mode Bridge Get [RvTools]",
+      "pos": [
+        1840,
+        646
+      ],
+      "size": [
+        260,
+        90
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 2,
+      "properties": {
+        "rvtoolsDesignTitle": "#005a88",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Mode Bridge Get [RvTools]",
+        "bridgeName": "Daylight"
+      },
+      "inputs": [
+        {
+          "name": " ",
+          "type": "*",
+          "link": 8
+        }
+      ],
+      "outputs": [],
+      "widgets_values": [
+        "Daylight"
+      ],
+      "widgets_values_named": {
+        "bridge name": "Daylight"
+      },
+      "color": "#005a88",
+      "bgcolor": "#1a1a1a",
+      "title": "Get: Daylight"
+    },
+    {
+      "id": 14,
+      "type": "Mode Bridge Set [RvTools]",
+      "pos": [
+        40,
+        267
+      ],
+      "size": [
+        255,
+        90
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 2,
+      "properties": {
+        "rvtoolsDesignTitle": "#005a88",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Mode Bridge Set [RvTools]",
+        "bridgeName": "Daylight",
+        "previousBridgeName": "Daylight"
+      },
+      "inputs": [
+        {
+          "name": " ",
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": "#08a",
+          "color_on": "#0Cf",
+          "localized_name": "oc",
+          "name": "oc",
+          "type": "*",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "widgets_values": [
+        "Daylight"
+      ],
+      "widgets_values_named": {
+        "bridge name": "Daylight"
+      },
+      "color": "#005a88",
+      "bgcolor": "#1a1a1a",
+      "title": "Daylight"
+    },
+    {
+      "id": 15,
+      "type": "Fast Mode Toggle [RvTools]",
+      "pos": [
+        390,
+        103
+      ],
+      "size": [
+        298,
+        118
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#2e2e2e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "modeOff": 2,
+        "Node name for S&R": "Fast Mode Toggle [RvTools]",
+        "toggleRestriction": "default",
+        "collapse_connections": false,
+        "showNav": false
+      },
+      "inputs": [
+        {
+          "name": " ",
+          "type": "*",
+          "link": 9
+        },
+        {
+          "name": " ",
+          "type": "*",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "oc",
+          "name": "oc",
+          "type": "*",
+          "links": null
+        }
+      ],
+      "color": "#2e2e2e",
+      "bgcolor": "#1a1a1a",
+      "widgets_values": [
+        true,
+        false
+      ],
+      "widgets_values_named": {
+        "target_0": true,
+        "target_1": false
+      }
+    },
+    {
+      "id": 16,
+      "type": "MarkdownNote",
+      "pos": [
+        738,
+        102
+      ],
+      "size": [
+        218,
+        250
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "**Daylight** wins. Turn it off to see **Add label**. Turn both off for the plain 07 plate.\n\nOff uses **Mute**."
+      ],
+      "widgets_values_named": {
+        "text": "**Daylight** wins. Turn it off to see **Add label**. Turn both off for the plain 07 plate.\n\nOff uses **Mute**."
+      },
+      "color": "#195776",
+      "bgcolor": "#112637",
+      "title": "Priority"
+    },
+    {
+      "id": 17,
+      "type": "GetAllActiveNode [RvTools]",
+      "pos": [
+        1070,
+        895
+      ],
+      "size": [
+        285,
+        210
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "properties": {
+        "showOutputText": true,
+        "showNav": true,
+        "varCount": 3,
+        "keepConnectionsInPosition": false,
+        "rvtoolsDesignTitle": "#000000",
+        "rvtoolsDesignBackground": null
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "Daylight",
+          "type": "IMAGE",
+          "links": [
+            11
+          ]
+        },
+        {
+          "name": "Labelled",
+          "type": "IMAGE",
+          "links": [
+            12
+          ]
+        },
+        {
+          "name": "Plate",
+          "type": "IMAGE",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "widgets_values": [
+        "IMAGE",
+        "3",
+        "Daylight",
+        "Labelled",
+        "Plate"
+      ],
+      "widgets_values_named": {
+        "type_filter": "IMAGE",
+        "var_count": "3",
+        "var_1": "Daylight",
+        "var_2": "Labelled",
+        "var_3": "Plate"
+      },
+      "color": "#000000",
+      "bgcolor": "#000000"
+    },
+    {
+      "id": 18,
+      "type": "Any Multi-Switch [RvTools]",
+      "pos": [
+        1465,
+        895
+      ],
+      "size": [
+        270,
+        125
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#000000",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Any Multi-Switch [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "inputcount",
+          "name": "inputcount",
+          "type": "INT",
+          "widget": {
+            "name": "inputcount"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "any_1",
+          "name": "any_1",
+          "shape": 7,
+          "type": "*",
+          "link": 11
+        },
+        {
+          "localized_name": "any_2",
+          "name": "any_2",
+          "shape": 7,
+          "type": "*",
+          "link": 12
+        },
+        {
+          "name": "any_3",
+          "shape": 7,
+          "type": "*",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "*",
+          "name": "",
+          "shape": 6,
+          "type": "*",
+          "links": [
+            14
+          ]
+        }
+      ],
+      "widgets_values": [
+        3
+      ],
+      "widgets_values_named": {
+        "inputcount": 3
+      },
+      "color": "#000000",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 19,
+      "type": "Image Preview [RvTools]",
+      "pos": [
+        1820,
+        883
+      ],
+      "size": [
+        360,
+        335
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Image Preview [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "image | mask",
+          "name": "images",
+          "type": "IMAGE,MASK",
+          "link": 14
+        },
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image | mask",
+          "name": "image | mask",
+          "shape": 6,
+          "type": "*",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"stop\":false}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"stop\":false}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a",
+      "title": "Image Preview • active plate"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      1,
+      "IMAGE"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      5,
+      0,
+      6,
+      1,
+      "IMAGE"
+    ],
+    [
+      4,
+      6,
+      0,
+      7,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      7,
+      0,
+      8,
+      0,
+      "IMAGE"
+    ],
+    [
+      6,
+      10,
+      0,
+      11,
+      0,
+      "IMAGE"
+    ],
+    [
+      7,
+      11,
+      0,
+      12,
+      0,
+      "IMAGE"
+    ],
+    [
+      8,
+      12,
+      0,
+      13,
+      0,
+      "IMAGE"
+    ],
+    [
+      9,
+      9,
+      0,
+      15,
+      0,
+      "*"
+    ],
+    [
+      10,
+      14,
+      0,
+      15,
+      1,
+      "*"
+    ],
+    [
+      11,
+      17,
+      0,
+      18,
+      1,
+      "IMAGE"
+    ],
+    [
+      12,
+      17,
+      1,
+      18,
+      2,
+      "IMAGE"
+    ],
+    [
+      13,
+      17,
+      2,
+      18,
+      3,
+      "IMAGE"
+    ],
+    [
+      14,
+      18,
+      0,
+      19,
+      0,
+      "*"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "01    /    Control desk",
+      "bounding": [
+        0,
+        0,
+        990,
+        396
+      ],
+      "color": "#5388ae",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "02    /    Base plate",
+      "bounding": [
+        0,
+        428,
+        990,
+        896
+      ],
+      "color": "#40979d",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "03    /    Label and daylight options",
+      "bounding": [
+        1028,
+        0,
+        1192,
+        748
+      ],
+      "color": "#9472bc",
+      "font_size": 24,
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "04    /    Choose the last active image",
+      "bounding": [
+        1028,
+        782,
+        1192,
+        542
+      ],
+      "color": "#5388ae",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.61,
+      "offset": [
+        148,
+        171
+      ]
+    }
+  },
+  "version": 0.4
+}

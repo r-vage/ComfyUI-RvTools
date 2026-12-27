@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "id": "builtin.image-narrative",
+  "name": "Image Story",
+  "description": "Tell a story in chronological still images. Each prompt shows a new event, from the setup through a decisive action to its visible outcome. Use a brief or ordered scene directions with optional scene, portrait and outfit photos.",
+  "group": "creative",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [],
+  "input": {
+    "text": "optional",
+    "images": "optional",
+    "sequence": true,
+    "query": "single"
+  },
+  "handler": "image_narrative",
+  "result_format": "Text",
+  "florence_operation": null,
+  "instructions": "Write one standalone image prompt for the assigned event of a chronological story. Describe the action, location and what has changed. Follow the user's event order, style and ending. Keep the subject recognizable and honor the supplied portrait, outfit and scene references. Let the story develop through events and settings. If a shared opening is provided, write the details that follow it without repeating it. Return only the prompt in the requested language or English.",
+  "template": "",
+  "internal": false,
+  "enabled": true,
+  "series_mode": "planned"
+}

@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "id": "builtin.appearance-description",
+  "name": "Appearance Description",
+  "description": "Describe each still separately. Transfer appearance returns reusable subject traits for an assigned picture, without the portrait’s pose, framing, setting or light.",
+  "group": "image",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [],
+  "input": {
+    "text": "optional",
+    "images": "required",
+    "sequence": false,
+    "query": "single"
+  },
+  "handler": "chat",
+  "result_format": "Text",
+  "florence_operation": null,
+  "instructions": "Describe lasting visible details of this reference in one concise paragraph. For a person include distinguishing features, hair, clothing and accessories. For animals or objects include shape, colors, markings and materials. Prioritize visible details the user asks about. With an ordinary still, include its surroundings and lighting where useful. For appearance transfer, limit the description to the subject and exclude surroundings, lighting, viewpoint, crop and perspective. Omit expressions, gaze, pose, gestures, movement, camera directions and sound. Leave unseen details unspecified. Return only the description.",
+  "template": "",
+  "internal": false,
+  "enabled": true
+}

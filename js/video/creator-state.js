@@ -1,0 +1,102 @@
+/** The document contains source references and times only. History and decoded previews are session-local. */
+import { uuid } from '../shared/uuid.js';
+
+export const ID = 'Video Timeline Creator (Pipe) [RvTools]';
+export const WIDGET = 'RVTOOLS_TIMELINE_CREATOR';
+export const clone = value => JSON.parse(JSON.stringify(value));
+export const uid = () => uuid();
+export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+export const times = shots => shots.reduce((t, s) => { t.push(t.at(-1) + s.duration); return t; }, [0]);
+export const blank = (duration, image = null) => ({
+    id: uid(), duration, image, origin: 'manual', prompt: '', original: '', locked: false,
+});
+
+// Only the edit sent downstream needs another stop. Pending drafts, shot locks,
+// writer setup, preview navigation and calculated part metadata do not change it.
+export function renderKey(c) {
+    return JSON.stringify([c.run?.revision, c.planning, c.preprocess, c.resolution, c.aspect, c.image_fit, c.width, c.height,
+        c.media, c.removed, c.video.audio, c.video.motion, c.audio.master, c.audio.fit, c.audio.soundtrack,
+        c.audio.conditioning_audio, c.audio.timing_audio, c.audio.activity_audio, c.direction, c.sound,
+        c.transition, c.shots.map(s => [s.id, s.duration, s.origin, s.image, s.prompt, s.transition])]);
+}
+
+export class CreatorState {
+    constructor(raw, spec, editor = {}) {
+        this.config = typeof raw === 'string' ? JSON.parse(raw) : clone(raw);
+        if (this.config?.version !== 1 || !Array.isArray(this.config.shots) || !Array.isArray(this.config.media)) {
+            throw Error('Expected timeline version 1.');
+        }
+        // Submission commands must never replay when reopening an embedded workflow.
+        for (const key of ['action', 'request', 'selected', 'reviewed']) delete this.config[key];
+        if (this.config.preprocess && spec?.preprocessing) {
+            this.config.preprocess = { ...clone(spec.preprocessing.defaults), ...this.config.preprocess };
+        }
+        if (spec?.planning) {
+            const settings = this.config.planning ?? {}, defaults = clone(spec.planning.defaults);
+            for (const [family, motion] of Object.entries(defaults.motion)) {
+                Object.assign(motion, settings.motion?.[family]);
+            }
+            this.config.planning = { ...defaults, ...settings, motion: defaults.motion };
+        }
+        this.config.draft_task ??= 'auto';
+        this.config.audio.switch ??= 'Even spacing';
+        this.config.audio.search ??= 1.5;
+        this.editor = clone(editor);
+        this.undo = []; this.redo = [];
+    }
+    value() { return JSON.stringify(this.config); }
+    remember() {
+        this.undo.push(this.value());
+        if (this.undo.length > 50) this.undo.shift();
+        this.redo.length = 0;
+    }
+    travel(back) {
+        const [from, to] = back ? [this.undo, this.redo] : [this.redo, this.undo];
+        if (!from.length) return;
+        to.push(this.value());
+        this.config = JSON.parse(from.pop());
+    }
+    moveBoundary(i, at) {
+        const shots = this.config.shots, t = times(shots);
+        if (i <= 0 || i >= shots.length || at <= t[i - 1] || at >= t[i + 1]) return;
+        shots[i - 1].duration = at - t[i - 1];
+        shots[i].duration = t[i + 1] - at;
+        shots[i].origin = 'manual';
+        this.config.detection.manual = '';
+        this.config.automatic = false;
+    }
+    change(action, i, at) {
+        const c = this.config, rows = c.shots, row = rows[i], next = rows[i + 1];
+        if (action === 'add') {
+            rows.splice(i + 1, 0, blank(c.duration, row?.image ?? c.media.find(m => m.kind === 'image')?.id));
+            i++;
+        } else if (action === 'split' && row) {
+            const offset = at - times(rows)[i];
+            if (offset <= 0 || offset >= row.duration) return i;
+            rows.splice(i + 1, 0, { ...clone(row), id: uid(), origin: 'manual', duration: row.duration - offset });
+            delete row.transition;
+            row.duration = offset; i++;
+        } else if (action === 'merge' && next && !row.locked && !next.locked) {
+            row.duration += next.duration;
+            if (row.prompt !== next.prompt) row.prompt = [row.prompt, next.prompt].filter(Boolean).join('\n');
+            row.transition = next.transition;
+            rows.splice(i + 1, 1);
+        } else if (action === 'duplicate' && row) {
+            rows.splice(i + 1, 0, { ...clone(row), id: uid(), origin: 'manual' }); i++;
+        } else if (action === 'delete' && row) {
+            rows.splice(i, 1);
+        } else if (action === 'left' || action === 'right') {
+            const target = i + (action === 'left' ? -1 : 1);
+            if (row && rows[target]) { rows.splice(target, 0, rows.splice(i, 1)[0]); i = target; }
+        }
+        c.automatic = false;
+        return Math.min(i, rows.length - 1);
+    }
+    remove(item) {
+        const c = this.config;
+        c.media.splice(c.media.indexOf(item), 1);
+        if (item.binding) c.removed.push(item.binding);
+        for (const s of c.shots) if (s.image === item.id) s.image = null;
+        for (const [k, v] of Object.entries(c.audio)) if (v === item.id) c.audio[k] = k === 'master' ? 'auto' : 'inherit';
+    }
+}

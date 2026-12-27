@@ -1,0 +1,509 @@
+{
+  "id": "b504a796-667d-4b4f-bc9e-15aafa1a8be8",
+  "revision": 0,
+  "last_node_id": 6,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "String Multiline [RvTools]",
+      "pos": [
+        45,
+        100
+      ],
+      "size": [
+        390,
+        300
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#007d52",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "String Multiline [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "input_string",
+          "name": "input_string",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "run_after",
+          "name": "run_after",
+          "shape": 7,
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "string",
+          "name": "string",
+          "shape": 6,
+          "type": "STRING",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"text\":\"NORTH PIER\\nDEPARTURE\\nOPEN SEA\",\"as_list\":true,\"filter\":false,\"preview\":false,\"stop\":false}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"text\":\"NORTH PIER\\nDEPARTURE\\nOPEN SEA\",\"as_list\":true,\"filter\":false,\"preview\":false,\"stop\":false}"
+      },
+      "color": "#007d52",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 2,
+      "type": "EmptyImage",
+      "pos": [
+        45,
+        550
+      ],
+      "size": [
+        290,
+        170
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "inputs": [
+        {
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "batch_size",
+          "name": "batch_size",
+          "type": "INT",
+          "widget": {
+            "name": "batch_size"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "color",
+          "name": "color",
+          "type": "INT",
+          "widget": {
+            "name": "color"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        768,
+        384,
+        1,
+        599875
+      ],
+      "widgets_values_named": {
+        "width": 768,
+        "height": 384,
+        "batch_size": 1,
+        "color": 599875
+      }
+    },
+    {
+      "id": 3,
+      "type": "Text Image with FX [RvTools]",
+      "pos": [
+        510,
+        103
+      ],
+      "size": [
+        405,
+        520
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Text Image with FX [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "background_image",
+          "name": "background_image",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "localized_name": "text_input",
+          "name": "text_input",
+          "shape": 7,
+          "type": "STRING",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            3
+          ]
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"\",\"font_file\":\"Oswald-Bold.ttf\",\"font_size\":98,\"text_scale\":100,\"text_color\":\"#ecf8ff\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"center\",\"margin_x\":20,\"margin_y\":10},\"stroke\":null,\"glow\":{\"glow_intensity\":3,\"glow_range\":12,\"glow_blur\":15,\"glow_inner_color\":\"#32b8eb\",\"glow_outer_color\":\"#0059be\"},\"shadow\":null}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"\",\"font_file\":\"Oswald-Bold.ttf\",\"font_size\":98,\"text_scale\":100,\"text_color\":\"#ecf8ff\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"center\",\"margin_x\":20,\"margin_y\":10},\"stroke\":null,\"glow\":{\"glow_intensity\":3,\"glow_range\":12,\"glow_blur\":15,\"glow_inner_color\":\"#32b8eb\",\"glow_outer_color\":\"#0059be\"},\"shadow\":null}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 4,
+      "type": "Video Timeline Creator Inputs [RvTools]",
+      "pos": [
+        520,
+        797
+      ],
+      "size": [
+        349,
+        480
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#000000",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Video Timeline Creator Inputs [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "pipe",
+          "name": "pipe",
+          "shape": 7,
+          "type": "PIPE",
+          "link": null
+        },
+        {
+          "localized_name": "images",
+          "name": "images",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 3
+        },
+        {
+          "localized_name": "reference_video",
+          "name": "reference_video",
+          "shape": 7,
+          "type": "VIDEO",
+          "link": null
+        },
+        {
+          "localized_name": "audio",
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "localized_name": "timing_audio",
+          "name": "timing_audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "localized_name": "conditioning_audio",
+          "name": "conditioning_audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "localized_name": "soundtrack",
+          "name": "soundtrack",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "localized_name": "activity_audio",
+          "name": "activity_audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "localized_name": "scene_prompts",
+          "name": "scene_prompts",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "global_prompt",
+          "name": "global_prompt",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "sound_description",
+          "name": "sound_description",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "cut_times",
+          "name": "cut_times",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "storyboard_duration",
+          "name": "storyboard_duration",
+          "shape": 7,
+          "type": "FLOAT",
+          "link": null
+        },
+        {
+          "localized_name": "width",
+          "name": "width",
+          "shape": 7,
+          "type": "INT",
+          "link": null
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "shape": 7,
+          "type": "INT",
+          "link": null
+        },
+        {
+          "localized_name": "settings",
+          "name": "settings",
+          "shape": 7,
+          "type": "RVTOOLS_VIDEO_TIMELINE_SETTINGS",
+          "link": null
+        },
+        {
+          "localized_name": "source_guidance",
+          "name": "source_guidance",
+          "shape": 7,
+          "type": "RVTOOLS_SOURCE_GUIDANCE",
+          "link": null
+        },
+        {
+          "localized_name": "storage",
+          "name": "storage",
+          "shape": 7,
+          "type": "RVTOOLS_VIDEO_STORAGE",
+          "link": null
+        },
+        {
+          "localized_name": "run_path",
+          "name": "run_path",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "pipe",
+          "name": "pipe",
+          "type": "PIPE",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "color": "#000000",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 5,
+      "type": "Video Timeline Creator (Pipe) [RvTools]",
+      "pos": [
+        1020,
+        102
+      ],
+      "size": [
+        1660,
+        1474
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#364b86",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Video Timeline Creator (Pipe) [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "pipe",
+          "name": "pipe",
+          "shape": 7,
+          "type": "PIPE",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "pipe",
+          "name": "pipe",
+          "type": "PIPE",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"mode\":\"story\",\"stop\":true,\"media\":[],\"shots\":[],\"removed\":[],\"direction\":\"A small ferry leaves the harbor at dawn.\",\"sound\":\"\",\"brief\":\"\",\"draft_task\":\"auto\",\"duration\":1.5,\"count\":4,\"automatic\":true,\"resolution\":\"inherit\",\"aspect\":\"inherit\",\"width\":832,\"height\":480,\"video\":{\"duration\":true,\"cuts\":true,\"describe\":true,\"audio\":true,\"motion\":false},\"detection\":{\"mode\":\"combined\",\"threshold\":2.5,\"gradual\":true,\"minimum\":3,\"limit\":-1,\"samples\":8,\"sample_fps\":4,\"manual\":\"\"},\"audio\":{\"master\":\"auto\",\"fit\":\"pad\",\"switch\":\"Even spacing\",\"search\":1.5,\"timing_audio\":\"inherit\",\"conditioning_audio\":\"inherit\",\"soundtrack\":\"inherit\",\"activity_audio\":\"inherit\"},\"transition\":{\"picture\":\"cut\",\"seconds\":0.5,\"motion\":\"auto\",\"influence\":0},\"planning\":{\"model\":\"Native H3\",\"guidance\":\"First frame\",\"shot_mode\":\"Separate at cuts\",\"max_group_seconds\":15,\"h3_capacity\":362,\"wan_context\":81,\"wan_overlap\":9,\"opening_warmup\":0,\"warmup\":0,\"motion\":{\"H3 video to video\":{\"guide\":\"Automatic\",\"part_seconds\":5,\"strength\":1,\"audio_mode\":\"Final soundtrack\",\"h3_patch\":\"(automatic)\",\"ltx_lora\":\"(automatic)\"},\"LTX Union Control\":{\"guide\":\"Automatic\",\"part_seconds\":5,\"strength\":1,\"audio_mode\":\"Final soundtrack\",\"h3_patch\":\"(automatic)\",\"ltx_lora\":\"(automatic)\"},\"WAN VACE\":{\"guide\":\"Automatic\",\"part_seconds\":5,\"strength\":1,\"audio_mode\":\"Final soundtrack\",\"h3_patch\":\"(automatic)\",\"ltx_lora\":\"(automatic)\"},\"WAN SCAIL Preview\":{\"guide\":\"Automatic\",\"part_seconds\":5,\"strength\":1,\"audio_mode\":\"Final soundtrack\",\"h3_patch\":\"(automatic)\",\"ltx_lora\":\"(automatic)\"}}},\"image_fit\":\"crop\",\"image_assignment\":\"Cycle at scene cuts\",\"storyboard\":\"A gull lands on the railing.\\nThe crew unties the last line.\\nSunlight moves across the wake.\\nThe empty pier recedes into the mist.\",\"writer_mode\":\"creator\"}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"mode\":\"story\",\"stop\":true,\"media\":[],\"shots\":[],\"removed\":[],\"direction\":\"A small ferry leaves the harbor at dawn.\",\"sound\":\"\",\"brief\":\"\",\"draft_task\":\"auto\",\"duration\":1.5,\"count\":4,\"automatic\":true,\"resolution\":\"inherit\",\"aspect\":\"inherit\",\"width\":832,\"height\":480,\"video\":{\"duration\":true,\"cuts\":true,\"describe\":true,\"audio\":true,\"motion\":false},\"detection\":{\"mode\":\"combined\",\"threshold\":2.5,\"gradual\":true,\"minimum\":3,\"limit\":-1,\"samples\":8,\"sample_fps\":4,\"manual\":\"\"},\"audio\":{\"master\":\"auto\",\"fit\":\"pad\",\"switch\":\"Even spacing\",\"search\":1.5,\"timing_audio\":\"inherit\",\"conditioning_audio\":\"inherit\",\"soundtrack\":\"inherit\",\"activity_audio\":\"inherit\"},\"transition\":{\"picture\":\"cut\",\"seconds\":0.5,\"motion\":\"auto\",\"influence\":0},\"planning\":{\"model\":\"Native H3\",\"guidance\":\"First frame\",\"shot_mode\":\"Separate at cuts\",\"max_group_seconds\":15,\"h3_capacity\":362,\"wan_context\":81,\"wan_overlap\":9,\"opening_warmup\":0,\"warmup\":0,\"motion\":{\"H3 video to video\":{\"guide\":\"Automatic\",\"part_seconds\":5,\"strength\":1,\"audio_mode\":\"Final soundtrack\",\"h3_patch\":\"(automatic)\",\"ltx_lora\":\"(automatic)\"},\"LTX Union Control\":{\"guide\":\"Automatic\",\"part_seconds\":5,\"strength\":1,\"audio_mode\":\"Final soundtrack\",\"h3_patch\":\"(automatic)\",\"ltx_lora\":\"(automatic)\"},\"WAN VACE\":{\"guide\":\"Automatic\",\"part_seconds\":5,\"strength\":1,\"audio_mode\":\"Final soundtrack\",\"h3_patch\":\"(automatic)\",\"ltx_lora\":\"(automatic)\"},\"WAN SCAIL Preview\":{\"guide\":\"Automatic\",\"part_seconds\":5,\"strength\":1,\"audio_mode\":\"Final soundtrack\",\"h3_patch\":\"(automatic)\",\"ltx_lora\":\"(automatic)\"}}},\"image_fit\":\"crop\",\"image_assignment\":\"Cycle at scene cuts\",\"storyboard\":\"A gull lands on the railing.\\nThe crew unties the last line.\\nSunlight moves across the wake.\\nThe empty pier recedes into the mist.\",\"writer_mode\":\"creator\"}"
+      },
+      "color": "#364b86",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 6,
+      "type": "MarkdownNote",
+      "pos": [
+        45,
+        864
+      ],
+      "size": [
+        390,
+        391
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "Press **Run**, then **Play** below the player. Three cards cycle across four shots.\n\nOpen **Shots → Editor** and seek to 2 seconds. You should see DEPARTURE. Drag a cut or change **Seconds**, then click **Build preview**.\n\nThis example ends at Creator. The movie is silent until you add audio. No model is required."
+      ],
+      "widgets_values_named": {
+        "text": "Press **Run**, then **Play** below the player. Three cards cycle across four shots.\n\nOpen **Shots → Editor** and seek to 2 seconds. You should see DEPARTURE. Drag a cut or change **Seconds**, then click **Build preview**.\n\nThis example ends at Creator. The movie is silent until you add audio. No model is required."
+      },
+      "color": "#195776",
+      "bgcolor": "#112637",
+      "title": "Watch six seconds"
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      0,
+      3,
+      1,
+      "IMAGE"
+    ],
+    [
+      2,
+      1,
+      0,
+      3,
+      2,
+      "STRING"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      1,
+      "IMAGE"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "PIPE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "08    /    Play the cut before sampling",
+      "bounding": [
+        0,
+        0,
+        2740,
+        1634
+      ],
+      "color": "#5388ae",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.43,
+      "offset": [
+        210,
+        242
+      ]
+    }
+  },
+  "version": 0.4
+}

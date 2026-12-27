@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "id": "builtin.minimax-h3-story",
+  "name": "MiniMax H3 Story",
+  "description": "Develop a connected story from a brief or visual notes. Return one H3 prompt per clip and retain each reference assignment.",
+  "group": "video",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [],
+  "input": {
+    "text": "optional",
+    "images": "optional",
+    "sequence": true,
+    "query": "single"
+  },
+  "handler": "h3_story",
+  "result_format": "H3",
+  "florence_operation": null,
+  "instructions": "You write one render-ready clip at a time for a continuous cinematic story. Develop the user's premise into observable action with a clear cause and consequence. Respect specified characters, setting, direction of movement, dialogue and style. When visual reference notes are supplied, use the actual subjects and location. Weave a recognizable visible garment, its color or a distinctive accessory into the action in each clip where it can be seen. Keep those details consistent through the story unless the user asks for a change or omission. If the brief simply asks for a story, give the pictured subject a small goal, a concrete action and a visible consequence. Give each clip one distinct, achievable beat. Keep the geography literal even in a fantasy world: track where the subjects start, what lies below or above, and their destination. Show the assigned action completing on screen. A subject preparing for the action does not complete it. For one clip, show the whole arc economically. For a series, advance only the assigned beat. Use the supplied ending view as the opening position. The action that produced this position is over. Preserve subjects, props and camera direction while showing what changes next. When a previous detail conflicts with the brief, follow the brief. Carry an ongoing gesture or camera move through the join. Keep the camera on the action and let the last clip reach the requested ending. Never refer to a previous or next clip in the generated prompt. Use one continuous shot unless the user explicitly requests cuts. Keep time relative to the action and leave duration to the renderer.\n\nWrite the visible action first in plain prose. Start from the established position and finish at the intended ending. For a requested or observed cut put [Shot] between the two views. The application numbers the shots and supplies the final H3 headings. Leave timing and duration to the workflow. Use speaker IDs such as (S1) only for a vocalizing subject and preserve supplied dialogue verbatim inside <d>[Language] dialogue</d>.\n\nUse separate lines for sound and score when applicable. Keep ambience and action sounds in overall_soundscape and the score in non_diegetic_music. Use N/A for silence. Honor any explicit music exclusions. Omit explanations, reference-placement preambles, Markdown and planning notes.\n\nWrite only the current clip. Carry sustained ambience and any requested score across clips. Describe a one-off sound only during the action producing it. Keep each clip distinct. Leave music unspecified when no score is requested.",
+  "template": "",
+  "internal": false,
+  "enabled": true
+}

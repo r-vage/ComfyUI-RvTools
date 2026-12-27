@@ -1,0 +1,330 @@
+{
+  "id": "cc5b9b69-99b4-4851-8228-7d0cd3e538bc",
+  "revision": 0,
+  "last_node_id": 6,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "Seed [RvTools]",
+      "pos": [
+        40,
+        100
+      ],
+      "size": [
+        390,
+        220
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#2e2e2e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Seed [RvTools]"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "localized_name": "SEED",
+          "name": "SEED",
+          "type": "INT",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"bits\":64,\"seed\":{\"value\":\"2085\",\"policy\":\"fixed\"}}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"bits\":64,\"seed\":{\"value\":\"2085\",\"policy\":\"fixed\"}}"
+      },
+      "color": "#2e2e2e",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 2,
+      "type": "Int Passer [RvTools]",
+      "pos": [
+        520,
+        105
+      ],
+      "size": [
+        215,
+        55
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#000000",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Int Passer [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "input",
+          "name": "input",
+          "type": "INT",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "output",
+          "name": "output",
+          "type": "INT",
+          "links": [
+            2,
+            3
+          ]
+        }
+      ],
+      "color": "#000000",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 3,
+      "type": "Show Any [RvTools]",
+      "pos": [
+        1000,
+        105
+      ],
+      "size": [
+        450,
+        150
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#2e2e2e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Show Any [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "anything",
+          "name": "anything",
+          "shape": 7,
+          "type": "*",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "output",
+          "name": "output",
+          "shape": 6,
+          "type": "*",
+          "links": null
+        }
+      ],
+      "widgets_values": [],
+      "widgets_values_named": {},
+      "color": "#2e2e2e",
+      "bgcolor": "#1a1a1a",
+      "title": "Show Any • seed"
+    },
+    {
+      "id": 4,
+      "type": "Wildcard Processor [RvTools]",
+      "pos": [
+        510,
+        275
+      ],
+      "size": [
+        430,
+        480
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#007d52",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Wildcard Processor [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "wildcard_text",
+          "name": "wildcard_text",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "substitutions",
+          "name": "substitutions",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "seed_input",
+          "name": "seed_input",
+          "shape": 7,
+          "type": "INT",
+          "link": 3
+        },
+        {
+          "localized_name": "run_after",
+          "name": "run_after",
+          "shape": 7,
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "string",
+          "name": "string",
+          "shape": 6,
+          "type": "STRING",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"mode\":\"populate\",\"as_list\":false,\"texts\":{\"prompt\":\"A {red|yellow|white} ferry in {morning mist|evening rain|golden light}, {linocut|watercolor|ink drawing}\",\"result\":\"\"},\"seed\":{\"source\":\"input\",\"value\":\"0\",\"policy\":\"fixed\"}}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"mode\":\"populate\",\"as_list\":false,\"texts\":{\"prompt\":\"A {red|yellow|white} ferry in {morning mist|evening rain|golden light}, {linocut|watercolor|ink drawing}\",\"result\":\"\"},\"seed\":{\"source\":\"input\",\"value\":\"0\",\"policy\":\"fixed\"}}"
+      },
+      "color": "#007d52",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 5,
+      "type": "Show Any [RvTools]",
+      "pos": [
+        1000,
+        355
+      ],
+      "size": [
+        450,
+        225
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#2e2e2e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Show Any [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "anything",
+          "name": "anything",
+          "shape": 7,
+          "type": "*",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "output",
+          "name": "output",
+          "shape": 6,
+          "type": "*",
+          "links": null
+        }
+      ],
+      "widgets_values": [],
+      "widgets_values_named": {},
+      "color": "#2e2e2e",
+      "bgcolor": "#1a1a1a",
+      "title": "Show Any • expanded prompt"
+    },
+    {
+      "id": 6,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        410
+      ],
+      "size": [
+        395,
+        268
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "**Queue twice.** The number and the expanded ferry prompt stay the same.\n\nChoose a new fixed seed with the pin or randomize each queue with the die. Use the recycle button to recall the last queued number.\n\nThe processor reads **seed_input** while Local seed is off."
+      ],
+      "widgets_values_named": {
+        "text": "**Queue twice.** The number and the expanded ferry prompt stay the same.\n\nChoose a new fixed seed with the pin or randomize each queue with the die. Use the recycle button to recall the last queued number.\n\nThe processor reads **seed_input** while Local seed is off."
+      },
+      "color": "#195776",
+      "bgcolor": "#112637",
+      "title": "Try another seed"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "INT"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "INT"
+    ],
+    [
+      3,
+      2,
+      0,
+      4,
+      2,
+      "INT"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "01    /    Keep a variation",
+      "bounding": [
+        0,
+        0,
+        1490,
+        805
+      ],
+      "color": "#5388ae",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.91,
+      "offset": [
+        99,
+        115
+      ]
+    }
+  },
+  "version": 0.4
+}

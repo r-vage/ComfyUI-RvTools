@@ -1,0 +1,478 @@
+{
+  "id": "a78e539a-3c06-49ac-ab02-36faf4a43f55",
+  "revision": 0,
+  "last_node_id": 6,
+  "last_link_id": 5,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "EmptyImage",
+      "pos": [
+        40,
+        110
+      ],
+      "size": [
+        290,
+        170
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "EmptyImage"
+      },
+      "inputs": [
+        {
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "batch_size",
+          "name": "batch_size",
+          "type": "INT",
+          "widget": {
+            "name": "batch_size"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "color",
+          "name": "color",
+          "type": "INT",
+          "widget": {
+            "name": "color"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        768,
+        384,
+        1,
+        599875
+      ],
+      "widgets_values_named": {
+        "width": 768,
+        "height": 384,
+        "batch_size": 1,
+        "color": 599875
+      }
+    },
+    {
+      "id": 2,
+      "type": "Text Image with FX [RvTools]",
+      "pos": [
+        385,
+        110
+      ],
+      "size": [
+        410,
+        520
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Text Image with FX [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "background_image",
+          "name": "background_image",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "localized_name": "text_input",
+          "name": "text_input",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            2,
+            4
+          ]
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"NORTH PIER\",\"font_file\":\"Oswald-Bold.ttf\",\"font_size\":112,\"text_scale\":100,\"text_color\":\"#ecf8ff\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"center\",\"margin_x\":20,\"margin_y\":10},\"stroke\":null,\"glow\":{\"glow_intensity\":3,\"glow_range\":12,\"glow_blur\":15,\"glow_inner_color\":\"#32b8eb\",\"glow_outer_color\":\"#0059be\"},\"shadow\":null}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"NORTH PIER\",\"font_file\":\"Oswald-Bold.ttf\",\"font_size\":112,\"text_scale\":100,\"text_color\":\"#ecf8ff\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"center\",\"margin_x\":20,\"margin_y\":10},\"stroke\":null,\"glow\":{\"glow_intensity\":3,\"glow_range\":12,\"glow_blur\":15,\"glow_inner_color\":\"#32b8eb\",\"glow_outer_color\":\"#0059be\"},\"shadow\":null}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 3,
+      "type": "Text Image with FX [RvTools]",
+      "pos": [
+        860,
+        110
+      ],
+      "size": [
+        410,
+        520
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Text Image with FX [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "background_image",
+          "name": "background_image",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 2
+        },
+        {
+          "localized_name": "text_input",
+          "name": "text_input",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            3
+          ]
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"07     /     NIGHT FERRY     +     23.40\",\"font_file\":\"ShareTechMono-Regular.ttf\",\"font_size\":26,\"text_scale\":100,\"text_color\":\"#ffc171\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"bottom_center\",\"margin_x\":20,\"margin_y\":52},\"stroke\":null,\"glow\":null,\"shadow\":null}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"kind\":\"text\",\"parameters\":{\"text\":\"07     /     NIGHT FERRY     +     23.40\",\"font_file\":\"ShareTechMono-Regular.ttf\",\"font_size\":26,\"text_scale\":100,\"text_color\":\"#ffc171\",\"text_align\":\"center\",\"char_per_line\":80,\"leading\":4,\"opacity\":100,\"position\":\"bottom_center\",\"margin_x\":20,\"margin_y\":52},\"stroke\":null,\"glow\":null,\"shadow\":null}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 4,
+      "type": "Image Resize [RvTools]",
+      "pos": [
+        1330,
+        110
+      ],
+      "size": [
+        453,
+        340
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Image Resize [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE,MASK",
+          "link": 3
+        },
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "shape": 7,
+          "type": "MASK",
+          "link": null
+        },
+        {
+          "localized_name": "width",
+          "name": "width",
+          "shape": 7,
+          "type": "INT",
+          "link": null
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "shape": 7,
+          "type": "INT",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "shape": 6,
+          "type": "*",
+          "links": [
+            5
+          ]
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "shape": 6,
+          "type": "MASK",
+          "links": null
+        },
+        {
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "links": null
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"scale_to\":\"longest\",\"fit\":\"resize\",\"method\":\"lanczos\",\"divisible_by\":16,\"device\":\"cpu\",\"use_input_size\":false,\"size\":512,\"aspect_ratio\":\"original\"}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"scale_to\":\"longest\",\"fit\":\"resize\",\"method\":\"lanczos\",\"divisible_by\":16,\"device\":\"cpu\",\"use_input_size\":false,\"size\":512,\"aspect_ratio\":\"original\"}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 5,
+      "type": "Image Comparer [RvTools]",
+      "pos": [
+        1330,
+        580
+      ],
+      "size": [
+        453,
+        365
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#95541e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Image Comparer [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "image_a",
+          "name": "image_a",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 4
+        },
+        {
+          "localized_name": "image_b",
+          "name": "image_b",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 5
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "shape": 6,
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"output\":\"b\"}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"output\":\"b\"}"
+      },
+      "color": "#95541e",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 6,
+      "type": "MarkdownNote",
+      "pos": [
+        40,
+        385
+      ],
+      "size": [
+        290,
+        402
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "**Queue once.** Move across Image Comparer to reveal the departure time.\n\nChange the first text or switch its glow off. The second layer adds the small print. Resize sets the long edge to 512 px.\n\nOpen **Text & font** to try another font. The examples use fonts bundled with RvTools."
+      ],
+      "widgets_values_named": {
+        "text": "**Queue once.** Move across Image Comparer to reveal the departure time.\n\nChange the first text or switch its glow off. The second layer adds the small print. Resize sets the long edge to 512 px.\n\nOpen **Text & font** to try another font. The examples use fonts bundled with RvTools."
+      },
+      "color": "#195776",
+      "bgcolor": "#112637",
+      "title": "Read the sign"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      1,
+      "IMAGE"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      1,
+      "IMAGE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      4,
+      2,
+      0,
+      5,
+      1,
+      "IMAGE"
+    ],
+    [
+      5,
+      4,
+      0,
+      5,
+      2,
+      "*"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "03    /    Design a night ferry sign",
+      "bounding": [
+        0,
+        0,
+        1840,
+        990
+      ],
+      "color": "#5388ae",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.74,
+      "offset": [
+        122,
+        141
+      ]
+    }
+  },
+  "version": 0.4
+}

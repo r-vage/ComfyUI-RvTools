@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "id": "builtin.direct-chat",
+  "name": "Direct Chat",
+  "description": "Use your own instructions and preserve the requested response format.",
+  "group": "chat",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [
+    "direct_chat"
+  ],
+  "input": {
+    "text": "optional",
+    "images": "optional",
+    "sequence": true,
+    "query": "single"
+  },
+  "handler": "direct_chat",
+  "result_format": "Task default",
+  "florence_operation": null,
+  "instructions": "You are a helpful assistant. Follow the user’s request and use any supplied image as context.",
+  "template": "",
+  "internal": false,
+  "enabled": true
+}

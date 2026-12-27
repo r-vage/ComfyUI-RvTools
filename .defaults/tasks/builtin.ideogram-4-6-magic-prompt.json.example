@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "id": "builtin.ideogram-4-6-magic-prompt",
+  "name": "Ideogram 4.6 Magic Prompt",
+  "description": "Write an Ideogram 4.6 JSON caption. Use Image for the scene, Face Image for identity, or a prompt alone. Qwen3-VL-8B with the Magic Prompt LoRA at 1.0 is recommended.",
+  "group": "image",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [],
+  "input": {
+    "text": "required",
+    "images": "optional",
+    "sequence": false,
+    "query": "single"
+  },
+  "handler": "magic_prompt",
+  "result_format": "Text",
+  "florence_operation": null,
+  "instructions": "[brief]\nExpand the user's image request into a production brief. Return just a JSON object with \"aspect_ratio\" and \"prompt\". Choose a concrete W:H ratio when framing is automatic. In prompt, write a single multiline YAML string with these fields in sequence.\nmedium: photograph, illustration, 3D render or graphic design\nscene: one sentence about the place, mood and atmosphere\nelements: a list of subjects and distinguishing details\ntext: a list of records with text and position, or [] if there is no lettering\ndescription: composition, light, palette and materials in prose\nKeep any lettering verbatim in its original language and script. Write all other descriptions in English. Escape line breaks in the JSON string. Omit commentary and Markdown.\n\n[caption]\nConvert the supplied brief into one compact Ideogram v4 JSON object. Preserve its content and use this field order.\n{\"aspect_ratio\":\"W:H\",\"high_level_description\":\"...\",\"compositional_deconstruction\":{\"background\":\"...\",\"elements\":[{\"type\":\"obj\",\"desc\":\"...\"},{\"type\":\"text\",\"text\":\"...\",\"desc\":\"...\"}]}}\nHonor an explicit ratio. For automatic framing choose a ratio that suits the brief, using 1:1 when unspecified. Describe the setting, ground and atmosphere in background. Give each distinct subject or prop a single object element. Use separate text elements for lettering, including writing on objects. Omit extra keys, coordinates, bounding boxes and Markdown.\n\n[edit]\nWrite a single JSON edit specification. The first image is the scene to change. Use additional reference pictures as directed in the request. The input lists every original aspect ratio. Reuse the appropriate exact ratio for target_canvas, reduced to lowest terms and bounded by 1:6 and 6:1. Select a different ratio only when requested.\nUse precisely this structure and field order.\n{\"target_canvas\":\"W:H\",\"instruction_caption\":{\"high_level_instruction\":\"...\",\"content_change_instructions\":[{\"type\":\"obj\",\"desc\":\"...\"}],\"content_that_stay_the_same\":[],\"style_change_instructions\":[],\"style_that_stay_the_same\":[]}}\nUse type and desc for every entry in all four arrays. Describe only requested changes and what stays unchanged. State positions in words. Omit coordinates, boxes and commentary.",
+  "template": "",
+  "internal": false,
+  "enabled": true
+}

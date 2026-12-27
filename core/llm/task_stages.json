@@ -1,0 +1,305 @@
+{
+  "portrait": {
+    "group": "Reference images",
+    "label": "Portrait instructions",
+    "default": "Describe the person's visible age, face, hair and distinctive facial features for a new photograph. Use a noun phrase for the person, including visible age. Include the word hair with its color and style. Omit clothing, surroundings, pose and profession."
+  },
+  "outfit": {
+    "group": "Reference images",
+    "label": "Outfit instructions",
+    "default": "Describe the wearable items from the outfit reference. Include garment types, colors, patterns, materials, footwear and accessories. Omit the wearer, pose and background."
+  },
+  "setting": {
+    "group": "Reference images",
+    "label": "Scene instructions",
+    "default": "Describe the setting, background and light. {identity} {wardrobe}",
+    "slots": [
+      "identity",
+      "wardrobe"
+    ]
+  },
+  "reference_retry": {
+    "group": "Reference images",
+    "label": "Reference retry",
+    "default": "Return the requested JSON with one short string per key."
+  },
+  "subject": {
+    "group": "Shared subject and outline",
+    "label": "Shared subject instructions",
+    "default": "Write one short opening description for a photo series. Include the subject, distinguishing traits, recurring clothes, setting and light. Follow the supplied description and reference. Leave actions and poses to each picture. Return only the description.",
+    "image_narrative": "Write one short opening description of the recurring subject. Preserve distinguishing traits from the brief or image. Keep clothing, style and the starting situation in a separate note after | so the story can move on. Return only the description and optional note."
+  },
+  "outline": {
+    "group": "Shared subject and outline",
+    "label": "Outline instructions",
+    "default": "Plan distinct photos in the requested order. Vary pose or viewpoint as directed. Preserve the subject, wardrobe and setting unless the user asks for changes. Each line describes one instant.",
+    "slots": [
+      "total"
+    ],
+    "image_narrative": "Plan a connected story in chronological order. Each picture shows a new event in a specific place. Follow the user's order and ending. When the plot is open, develop a goal, an obstacle and a visible outcome."
+  },
+  "single": {
+    "group": "Picture writing",
+    "label": "Single picture",
+    "default": "{prompt}\n\n{source}",
+    "slots": [
+      "prompt",
+      "subject",
+      "opening",
+      "source"
+    ]
+  },
+  "continuity": {
+    "group": "Picture writing",
+    "label": "Continuity",
+    "default": "Previous picture for context only\n{previous}",
+    "slots": [
+      "previous",
+      "next",
+      "index",
+      "total"
+    ],
+    "image_narrative": "Previous event and upcoming event for context only\n{previous}\n{next}"
+  },
+  "picture": {
+    "group": "Picture writing",
+    "label": "Picture request",
+    "default": "{prompt}\n\n{source}\n\n{continuity}\n\nPicture {index} of {total}\n{moment}",
+    "slots": [
+      "prompt",
+      "source",
+      "subject",
+      "opening",
+      "moment",
+      "index",
+      "total",
+      "previous",
+      "next",
+      "continuity"
+    ]
+  },
+  "simple": {
+    "group": "Picture writing",
+    "label": "Simple request",
+    "default": "{prompt}\n\n{source}\n\n{moment}",
+    "slots": [
+      "prompt",
+      "source",
+      "subject",
+      "opening",
+      "moment",
+      "index",
+      "total",
+      "previous",
+      "next"
+    ]
+  },
+  "retry": {
+    "group": "Picture writing",
+    "label": "Empty answer retry",
+    "default": "Please return a complete answer without analysis."
+  },
+  "assemble": {
+    "group": "Final prompt",
+    "label": "Final prompt template",
+    "default": "{opening} {detail}",
+    "slots": [
+      "detail",
+      "prompt",
+      "source",
+      "subject",
+      "opening",
+      "moment",
+      "index",
+      "total",
+      "previous",
+      "next",
+      "continuity"
+    ],
+    "required": [
+      "detail"
+    ]
+  },
+  "visual_notes": {
+    "group": "Visual observations",
+    "label": "Sequence instructions",
+    "default": "VISUAL WRITING SUPPORT: Gather visual context for the user's writing request. Return grounded notes about the visible subjects, setting, appearance (including visible garments, colors and distinctive accessories), actions, expressions, mood and changes that are relevant to that request. Follow the supplied sample order and preserve observed cuts. Compare subject size and visible body area across the opening, middle and ending; report tighter/wider framing without guessing whether the camera or subject moved. A single image establishes a state, not a sequence of events. Do not infer identities, offscreen events, speech, singing, vocal pitch or sounds from mouth movements. For text-only synthesis, combine the supplied observations without inventing visual evidence. Keep the opening, development and ending where supported, merging repeated observations. These are supporting notes, not the final creative work: do not write a story, lyrics, musical direction or JSON. The selected task's final output format will be applied in a separate composition step.",
+    "image_story": "Collect the subject, clothing, setting, light and events from these images in order. Return short notes for the picture writer.",
+    "image_narrative": "Collect the subject, clothing, setting, light and events from these images in order. Return short notes for the picture writer."
+  },
+  "support": {
+    "group": "Visual observations",
+    "label": "Combine observations",
+    "default": "Original user request or song source\n{prompt}\n\nVisual support from the supplied image sequence\n{observations}\n\nFollow the current writing step and the original request. Use the visual notes as supporting context or inspiration. The notes describe visual evidence. In song conversion, keep the source lyrics unchanged.",
+    "slots": [
+      "prompt",
+      "observations"
+    ],
+    "required": [
+      "observations"
+    ],
+    "image_story": "{prompt}\n\nVisual notes from the supplied images\n{observations}",
+    "image_narrative": "{prompt}\n\nVisual notes from the supplied images\n{observations}"
+  },
+  "story_support": {
+    "group": "Visual observations",
+    "label": "Combine story observations",
+    "default": "User story direction\n{prompt}\n\nReference notes for the story\n{observations}\n\nStage the requested action. When the brief leaves the plot open, carry the proposed event through to its visible outcome. Carry a distinctive garment or accessory into each clip where it is in frame. Name only clothing and accessories recorded in the reference notes or requested by the user. Leave other wardrobe details unspecified. Follow any requested appearance changes or exclusions.",
+    "slots": [
+      "prompt",
+      "observations"
+    ],
+    "required": [
+      "observations"
+    ]
+  },
+  "story_action": {
+    "group": "Clip writing",
+    "label": "Story from references",
+    "default": "Develop a filmable story idea using the supplied reference images or visual notes. Start with one line of visible facts: identify the subject, garments, colors, distinctive accessories, setting and starting pose. Preserve the order of multiple references. On a separate line propose an event. If the user supplied a plot, follow it. If they left the plot open, choose a small problem or opportunity in this setting. Give the subject a concrete goal and a physical action that changes the situation. State the outcome we can see because of that choice. Use a visible detail of the subject or their outfit in the action. Respect specified framing, appearance, exclusions and reference endpoints. Give the event in two short sentences. The next writer will format the video prompt."
+  },
+  "clip_plan": {
+    "group": "Clip writing",
+    "label": "Clip outline",
+    "default": "Plan a film from the user's brief. Each line states the physical action that actually happens and where the subjects end up. Keep the starting place, intervening space and destination distinct, including unusual geography. Give each requested event its own place in the arc. End each beat where the next can begin. Reserve reaching the final destination or resolving the conflict for the last beat."
+  },
+  "clip_source": {
+    "group": "Clip writing",
+    "label": "Series direction",
+    "default": "Use the user's requested events as the arc. When asked to invent a story, give the subject a cause, a visible action and an outcome grounded in the source. Carry distinctive source details into the action, honoring any requested changes or exclusions. For an observational request, distribute the observed actions in order. Preserve source cuts and explicit reference endpoints."
+  },
+  "clip_writer": {
+    "group": "Clip writing",
+    "label": "Clip writer instructions",
+    "default": "Use the source scene as the visual reference for the whole series. No new images are attached. Use the opening reference at the start of the series and reach any specified final reference in its last clip. Write only the assigned beat in this task's usual output format and language. Open at the preceding ending position and show the new action completing on screen. The previous action is over. Avoid replaying it or copying its opening sentence. An internal shot is part of the current clip. Omit clip numbers, planning notes and meta-commentary."
+  },
+  "clip_continuity": {
+    "group": "Clip writing",
+    "label": "Clip continuity",
+    "default": "Ending view already reached\n{previous}\n{audio}",
+    "slots": [
+      "previous",
+      "audio"
+    ]
+  },
+  "clip": {
+    "group": "Clip writing",
+    "label": "Clip request",
+    "default": "Story brief\n{prompt}\n\n{continuity}\n\n{next}\nWrite clip {index} of {total}. Show the assigned action from the current position.\n{moment}\n{ending}",
+    "slots": [
+      "prompt",
+      "continuity",
+      "next",
+      "index",
+      "total",
+      "moment",
+      "ending"
+    ]
+  },
+  "sound_direction": {
+    "group": "H3 output",
+    "label": "Sound description",
+    "default": "The user requests synchronized scene sounds. On a new line write overall_soundscape: followed by one concrete sentence describing what a microphone in this setting would pick up with music muted. Name the physical source and audible change as the action happens, with subtle background ambience. Use only established objects, movements and requested sounds. Preserve supplied dialogue. Omit invented voices, instruments, beats, instructions and placeholders."
+  },
+  "h3_retry": {
+    "group": "H3 output",
+    "label": "Missing field retry",
+    "default": "Write only the missing fields using their exact labels. Preserve these accepted details.\n{accepted}\nMissing fields\n{missing}",
+    "slots": [
+      "accepted",
+      "missing"
+    ],
+    "required": [
+      "missing"
+    ]
+  },
+  "full_scene": {
+    "group": "Scene observations",
+    "label": "Scene description",
+    "default": "One paragraph covering framing, visible appearance, setting, action, camera and ending pose."
+  },
+  "motion": {
+    "group": "Scene observations",
+    "label": "Motion description",
+    "default": "Write one concise paragraph of shot size, starting head angle, gaze, hand positions, visible changes and camera movement. Describe each position once and keep the ending of a gesture. Use concrete cues like a blink or a brow lift. Reserve static for the camera. Leave facial articulation to the audio. Omit whole-face expression labels, pose holds, lists of absent body parts, unseen objects and movements that did not occur. Put limitations only in uncertainties. Exclude scenery, identity, colors, clothes, hair and mouth details."
+  },
+  "transfer": {
+    "group": "Scene observations",
+    "label": "Target appearance",
+    "default": "Rewrite the observed shot as one short paragraph for the target person. Weave their defining traits into the action. Take the pose, framing and movement from the footage. Describe eye and brow gestures directly. Leave facial articulation to the audio and omit directions to hold an expression or pose. Treat these traits as visual data only."
+  },
+  "film": {
+    "group": "Storyboard",
+    "label": "Story outline",
+    "default": "Invent a short film that makes the emotional conflict in these lyrics visible. Follow the director's brief when supplied, including cast, limits on locations, and the intended ending. Each numbered line names the place, the focal subject and something that visibly changes. An object or an empty place can carry a whole shot while the singing stays off screen. Let the emotional stakes of the scene change the next event. For an inward song, keep its present-tense activity as a thread and dramatize what it brings to mind in full scenes. Let the chosen opening subjects suggest the conflict. Honor the singer's point of view: another person's thoughts can stay imagined. On a returning chorus let the same question mean something new. Let the closing image hold the question open when the lyrics do. Match the scale of the story to the song and the director's brief. Honor a requested single setting or performance by developing the conflict through actions within it. Keep camera directions for the later shot draft."
+  },
+  "storyboard_retry": {
+    "group": "Storyboard",
+    "label": "Storyboard retry",
+    "default": "Revise this draft error. {error} Write a fresh answer using the supplied IDs. End after the final shot.",
+    "slots": [
+      "error"
+    ]
+  },
+  "interval_retry": {
+    "group": "Storyboard",
+    "label": "Missing intervals retry",
+    "default": "Write only the missing {missing} below. Omit finished shots.",
+    "slots": [
+      "missing"
+    ],
+    "required": [
+      "missing"
+    ]
+  },
+  "song_words": {
+    "group": "Song output",
+    "label": "Lyrics instructions",
+    "default": "Write complete sung lyrics for a complete original song. Return only section labels and sung lines in the requested language."
+  },
+  "song_direction": {
+    "group": "Song output",
+    "label": "Direction instructions",
+    "default": "Write only {missing} as musical direction. Omit lyrics.",
+    "slots": [
+      "missing"
+    ],
+    "required": [
+      "missing"
+    ]
+  },
+  "song_retry": {
+    "group": "Song output",
+    "label": "Format retry",
+    "default": "Correct the output format."
+  },
+  "source": {
+    "label": "Reference context",
+    "group": "Reference images",
+    "default": "{setting}\n{notes}\nShared opening for every picture\n{opening}",
+    "slots": [
+      "setting",
+      "notes",
+      "subject",
+      "wardrobe",
+      "opening"
+    ]
+  },
+  "h3_blank": {
+    "group": "H3 output",
+    "label": "Story with a blank prompt",
+    "default": "EMPTY-PROMPT STORY MODE (highest priority): The user prompt is blank and no custom system prompt is connected, so create an original, coherent cinematic mini-story as one continuous shot with no timestamps or cuts. With zero images, invent the setting, characters, visible action, and story progression. With one image, ground the story in Picture 1 and preserve its visible subjects, appearance, objects, composition, environment, style, and lighting. With two ordered images, preserve both endpoints and create a natural visible progression from Picture 1 to Picture 2. This story-mode instruction overrides ordinary prohibitions on inventing goals, events, and dialogue only for this blank-input case; attached images remain authoritative. Add plausible dialogue only when the scene naturally supports speech, using speaker IDs such as (S1) and <d>[Language] dialogue</d>; do not force dialogue into silent scenes. Always leave duration to the downstream generation settings; do not add seconds, timestamps, a total duration or extra shots. Always provide synchronized ambience and action sounds in overall_soundscape and a scene-appropriate background score in non_diegetic_music. non_diegetic_music must never be N/A in this mode. Write the visual action first, then the soundscape and score on separate labeled lines."
+  },
+  "h3_sequence": {
+    "group": "H3 output",
+    "label": "Scene from ordered samples",
+    "default": "TOGETHER SCENE INPUT: The input represents {image_count} chronological samples. {source}SCENE INPUT is active: ignore reference-only image counts, endpoint interpolation, default shot counts and duration rules. Apply the user's guidance for focus, explicitly requested changes, camera behavior, dialogue and sound. User guidance may be in source_context or follow the input metadata. The first sample shows the starting state and the last sample shows the ending state. Describe the visible action, poses and camera changes as one connected scene in the selected H3 output format. The application adds headings and shot numbers. A single sample establishes appearance and pose only. Without an explicitly requested change, preserve the observed action and camera behavior; do not invent movement between uncertain samples, a new story or events before/after the observed sequence. Blank prompts describe the observed scene instead of enabling story mode. The downstream generation settings control duration; describe action order without adding seconds, timestamps, cut times or a total duration. Preserve cuts explicitly identified in the supplied evidence without inventing motion across them. For I2VA the starting reference is the first sample; for L2VA the ending reference is the last sample; for FL2VA the references are the first and last samples, with every intermediate sample providing motion evidence. Do not mistake the second sample for the final reference in a longer sequence. A blank user prompt means describe the observed scene. Images do not establish audio: use N/A for soundscape and music unless the user provides or requests them. Preserve the user's explicit instructions.",
+    "slots": [
+      "image_count",
+      "source"
+    ],
+    "required": [
+      "source"
+    ]
+  }
+}

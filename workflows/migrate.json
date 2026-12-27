@@ -1,0 +1,66 @@
+{
+  "id": "a185e4bd-41ea-4d6f-aad8-9d0a83b5fab3",
+  "revision": 0,
+  "last_node_id": 1,
+  "last_link_id": 0,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "Workflow Migrator [RvTools]",
+      "pos": [
+        100,
+        100
+      ],
+      "size": [
+        800,
+        510
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#2e2e2e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Workflow Migrator [RvTools]"
+      },
+      "inputs": [
+        {
+          "name": "workflow_json",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "converted_workflow",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "widgets_values": [],
+      "widgets_values_named": {},
+      "color": "#2e2e2e",
+      "bgcolor": "#1a1a1a"
+    }
+  ],
+  "links": [],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 1,
+      "offset": [
+        35,
+        25
+      ]
+    },
+    "frontendVersion": "1.61.13"
+  },
+  "version": 0.4
+}

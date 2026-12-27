@@ -1,0 +1,12 @@
+@import url("./layout/preview.css");
+
+.rv-panel.rv-studio { contain:size; padding:0; }
+.rv-studio [hidden] { display:none !important; }
+.rv-studio .rv-studio-lab { flex:1; min-height:0; min-width:0; container:studio / size; overflow:hidden; border-radius:10px; }
+dialog.rv-studio-layout {
+    position:fixed; inset:0; margin:auto; padding:0; border:1px solid var(--rv-dialog-border); border-radius:14px;
+    background:var(--rv-node-bg); box-shadow:var(--rv-dialog-shadow); overflow:hidden;
+    width:min(1400px,96vw); height:min(960px,95dvh); max-width:none; max-height:none;
+}
+dialog.rv-studio-layout::backdrop { background:var(--rv-backdrop); }
+dialog.rv-studio-layout .rv-studio-lab { height:100%; }

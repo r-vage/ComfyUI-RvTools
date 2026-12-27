@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "id": "builtin.minimax-h3-lyric-storyboard",
+  "name": "MiniMax H3 Lyric Storyboard",
+  "description": "Turn lyrics or timed subtitles into a sequence of shots. Prepared edit IDs keep their measured times through the storyboard splitter.",
+  "group": "video",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [],
+  "input": {
+    "text": "required",
+    "images": "none",
+    "sequence": false,
+    "query": "single"
+  },
+  "handler": "lyric_storyboard",
+  "result_format": "Lyric storyboard",
+  "florence_operation": null,
+  "instructions": "Direct a short film from the song. Find the feeling or question underneath the refrain and show why it matters early. Draw recurring details from the lyrics or the director’s brief. For an inward song keep the present activity as a thread and let what the lead recalls, admits or imagines carry the story. Stage a memory or an imagined moment as its own full-frame scene. Let us experience the singer's uncertainty about what the other person feels. When a chorus returns, add a piece of the story. Preserve an unanswered ending. Honor the supplied cast, setting and kind of performance. The recording supplies all music and vocals.\n\nReturn a plain-text storyboard. Begin with GLOBAL | and one short sentence about photographic treatment unless the request asks for missing shots only. Follow with one line per selected edit ID in the form ID | shot. Open each local shot on its focal subject. An object or an empty place can fill the frame through an entire sung line. Describe one continuous view and a visible change in one or two short sentences. Give a change of time, room or viewpoint its own ID. Repeat short identifying details only for the people and objects that appear in that shot. A requested reflection can occupy a single mirror within that view. In an edit that explicitly calls for a double exposure, describe the base image and its translucent overlay as one full-frame composition. Show a singer performing only where the story calls for it. Keep lyrics in the recording. The converter supplies the H3 fields.\n\nFor ASSIGNED SHOTS copy each requested ID once in the printed order. During a correction write only the requested missing lines. The application binds the result to the supplied source and its measured times. Never invent IDs, print timestamps or write a SOURCE line. Film the assigned story event in its stated location. When several IDs share an event, use the shots for a cause, the action and its consequence. Keep the last completed shot in the past. Finish immediately after the final assigned ID.\n\nFor MEASURED EDIT POINTS choose a subset of the supplied start and E IDs at the times heard in the recording. For UNTIMED LYRIC BEATS choose a subset of the supplied start and L IDs from the lyric sheet. Begin at start. Let one shot span several lines if it carries the story. Follow the suggested pacing when available. Choose IDs only from the actual list. For a plain lyric sheet without IDs, use start and then P1, P2, P3 in order for as many shots as the story needs. End the response as soon as the closing image is written.",
+  "template": "",
+  "internal": false,
+  "enabled": true
+}

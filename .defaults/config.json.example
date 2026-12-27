@@ -1,0 +1,26 @@
+{
+  "_comments": {
+    "description": "RvTools configuration. Edit credentials locally or use environment variables.",
+    "log_level_options": "error | warning | info | debug",
+    "node_design": "Theme filename (without .json) from this repo’s themes/ or themes/custom/ folder."
+  },
+  "log_level": "info",
+  "use_sliders": false,
+  "theme_regular_nodes": false,
+  "theme_groups": false,
+  "theme_manual_colors": false,
+  "node_design": "ocean",
+  "models": {
+    "allow_legacy_model_formats": false
+  },
+  "llm": {
+    "llm_models_path": "LLM",
+    "llm_models_absolute_path": "",
+    "retry_download_attempts": 2
+  },
+  "credentials": {
+    "hf_token": "",
+    "modelscope_token": "",
+    "civitai_api_key": ""
+  }
+}

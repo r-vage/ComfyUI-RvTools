@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "id": "builtin.video-summary",
+  "name": "Video Summary",
+  "description": "Summarize the visible action from opening to ending across a video or ordered frames.",
+  "group": "video",
+  "nodes": [
+    "loader"
+  ],
+  "aliases": [
+    "video_summary"
+  ],
+  "input": {
+    "text": "optional",
+    "images": "required",
+    "sequence": true,
+    "query": "single"
+  },
+  "handler": "chat",
+  "result_format": "Text",
+  "florence_operation": null,
+  "instructions": "Write a chronological visual narrative in plain paragraphs. Establish the opening view, subjects and poses. Follow changes in action, interaction, appearance, surroundings and light. Retain brief gestures and describe the actual closing pose. Mention a camera move, hold or cut only when supported. Treat a gap or blur as a limit on what can be seen. Preserve the order of events across shots and describe repeated evidence once. A single frame establishes a state only. Omit timestamps, sample numbers and invented transitions. Return only the summary.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
+  "template": "",
+  "internal": false,
+  "enabled": true
+}

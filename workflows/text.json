@@ -1,0 +1,404 @@
+{
+  "id": "8affef39-5c1b-4125-b12f-6a0bc0eaad2d",
+  "revision": 0,
+  "last_node_id": 6,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "String Multiline [RvTools]",
+      "pos": [
+        40,
+        100
+      ],
+      "size": [
+        395,
+        310
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#007d52",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "String Multiline [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "input_string",
+          "name": "input_string",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "run_after",
+          "name": "run_after",
+          "shape": 7,
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "string",
+          "name": "string",
+          "shape": 6,
+          "type": "STRING",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"text\":\"Morning light on the ferry ramp\\nA red tug rounding the pier\\nThe last boat under a full moon\",\"as_list\":true,\"filter\":false,\"preview\":false,\"stop\":false}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"text\":\"Morning light on the ferry ramp\\nA red tug rounding the pier\\nThe last boat under a full moon\",\"as_list\":true,\"filter\":false,\"preview\":false,\"stop\":false}"
+      },
+      "color": "#007d52",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 2,
+      "type": "String Multiline [RvTools]",
+      "pos": [
+        40,
+        505
+      ],
+      "size": [
+        395,
+        280
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#007d52",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "String Multiline [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "input_string",
+          "name": "input_string",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "run_after",
+          "name": "run_after",
+          "shape": 7,
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "string",
+          "name": "string",
+          "shape": 6,
+          "type": "STRING",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"text\":\"screen print, two ink colors, cream paper\",\"as_list\":false,\"filter\":false,\"preview\":false,\"stop\":false}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"text\":\"screen print, two ink colors, cream paper\",\"as_list\":false,\"filter\":false,\"preview\":false,\"stop\":false}"
+      },
+      "color": "#007d52",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 3,
+      "type": "Merge Strings [RvTools]",
+      "pos": [
+        520,
+        115
+      ],
+      "size": [
+        275,
+        140
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#007d52",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Merge Strings [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "inputcount",
+          "name": "inputcount",
+          "type": "INT",
+          "widget": {
+            "name": "inputcount"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Delimiter",
+          "name": "Delimiter",
+          "type": "STRING",
+          "widget": {
+            "name": "Delimiter"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "return_as_list",
+          "name": "return_as_list",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "return_as_list"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "string_1",
+          "name": "string_1",
+          "shape": 7,
+          "type": "STRING",
+          "link": 1
+        },
+        {
+          "localized_name": "string_2",
+          "name": "string_2",
+          "shape": 7,
+          "type": "STRING",
+          "link": 2
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "string",
+          "name": "string",
+          "shape": 6,
+          "type": "STRING",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "widgets_values": [
+        2,
+        ", ",
+        false
+      ],
+      "widgets_values_named": {
+        "inputcount": 2,
+        "Delimiter": ", ",
+        "return_as_list": false
+      },
+      "color": "#007d52",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 4,
+      "type": "Prompt Review [RvTools]",
+      "pos": [
+        860,
+        115
+      ],
+      "size": [
+        405,
+        630
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#007d52",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Prompt Review [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "configuration",
+          "name": "configuration",
+          "type": "STRING",
+          "widget": {
+            "name": "configuration"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "prompts",
+          "name": "prompts",
+          "shape": 7,
+          "type": "STRING",
+          "link": 3
+        },
+        {
+          "localized_name": "first_prompt",
+          "name": "first_prompt",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "prompts",
+          "name": "prompts",
+          "shape": 6,
+          "type": "STRING",
+          "links": [
+            4
+          ]
+        },
+        {
+          "localized_name": "first_prompt",
+          "name": "first_prompt",
+          "type": "STRING",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "{\"version\":1,\"pause\":false,\"source\":\"\",\"edits\":[]}"
+      ],
+      "widgets_values_named": {
+        "configuration": "{\"version\":1,\"pause\":false,\"source\":\"\",\"edits\":[]}"
+      },
+      "color": "#007d52",
+      "bgcolor": "#1a1a1a"
+    },
+    {
+      "id": 5,
+      "type": "Show Any [RvTools]",
+      "pos": [
+        1330,
+        115
+      ],
+      "size": [
+        280,
+        540
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "rvtoolsDesignTitle": "#2e2e2e",
+        "rvtoolsDesignBackground": "#1a1a1a",
+        "Node name for S&R": "Show Any [RvTools]"
+      },
+      "inputs": [
+        {
+          "localized_name": "anything",
+          "name": "anything",
+          "shape": 7,
+          "type": "*",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "output",
+          "name": "output",
+          "shape": 6,
+          "type": "*",
+          "links": null
+        }
+      ],
+      "widgets_values": [],
+      "widgets_values_named": {},
+      "color": "#2e2e2e",
+      "bgcolor": "#1a1a1a",
+      "title": "Show Any • final prompts"
+    },
+    {
+      "id": 6,
+      "type": "MarkdownNote",
+      "pos": [
+        510,
+        410
+      ],
+      "size": [
+        290,
+        325
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "**Queue once.** Each line gets the same print style.\n\nTo edit a row, enable **Pause** in Prompt Review and queue again. Approve with **Continue**.\n\nLeave **return_as_list** off. Merge Strings already runs once per line."
+      ],
+      "widgets_values_named": {
+        "text": "**Queue once.** Each line gets the same print style.\n\nTo edit a row, enable **Pause** in Prompt Review and queue again. Approve with **Continue**.\n\nLeave **return_as_list** off. Merge Strings already runs once per line."
+      },
+      "color": "#195776",
+      "bgcolor": "#112637",
+      "title": "Keep the list"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      3,
+      3,
+      "STRING"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      4,
+      "STRING"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      1,
+      "STRING"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "02    /    Three shots, one style",
+      "bounding": [
+        0,
+        0,
+        1650,
+        850
+      ],
+      "color": "#40979d",
+      "font_size": 24,
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.82,
+      "offset": [
+        110,
+        127
+      ]
+    }
+  },
+  "version": 0.4
+}
