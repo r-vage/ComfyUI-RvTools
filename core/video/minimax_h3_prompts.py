@@ -291,7 +291,8 @@ def segment_prompt(prompts, prompt_index, first_part_prompt="", plan=None, task=
         selected = plan["reviewed_prompts"][prompt_index]
         creator = (plan.get("source_metadata") or {}).get("creator") or {}
         if (creator.get("guide_opening") and task and task.get("task_index") == 0
-                and task.get("has_start_guide") and task.get("crop_start_frames", 0) >= 3):
+                and task.get("crop_start_frames", 0) >= 3
+                and (task.get("has_start_guide") or task.get("conditioning_family") == "ref2va_active_reference")):
             return _guide_opening(selected, task["crop_start_frames"])
         return selected
     lines = prompt_items(prompts)

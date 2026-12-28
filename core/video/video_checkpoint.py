@@ -20,7 +20,7 @@ from .minimax_h3_clips import (
 )
 from .minimax_h3_prompts import segment_prompt
 from .minimax_h3_segment_plan import PLAN_KIND, audio_shape, segment_reference_count
-from .reference_fit import fit_reference, opening_thumbnail
+from .reference_fit import OPENING_WINDOW, OpeningReference, fit_reference, opening_thumbnail
 from .video_part_prompts import apply_prompt_edits, source_key
 from .video_resume import (
     PartReplacement,
@@ -326,7 +326,7 @@ def load_checkpoint(run_path):
 
 
 def _opening_reference(data):
-    """Only a Creator H3 opening with a discarded prefix can leak a start guide."""
+    """Compare the first retained H3 frames with the picture used during warmup."""
     plan = data.plan
     if isinstance(plan, H3ClipPlan):
         first = plan.clips[0]
@@ -335,21 +335,24 @@ def _opening_reference(data):
         metadata, index = plan.source_metadata or {}, first.image_index
     elif plan.get("kind") == PLAN_KIND:
         first = plan["tasks"][0]
-        if not first["crop_start_frames"] or not first["has_start_guide"]:
+        if not first["crop_start_frames"] or not (
+                first["has_start_guide"] or first["conditioning_family"] == "ref2va_active_reference"):
             return None
         metadata, index = plan.get("source_metadata") or {}, first["source_image_index"]
     else:
         return None
     creator = metadata.get("creator")
+    guidance = metadata.get("guidance")
     if (not creator or not creator.get("remove_opening_flash", True)
-            or metadata.get("guidance") not in ("First frame", "First and last")
-            or any(frame < 6 for frame in metadata.get("scene_boundaries", []))):
+            or guidance not in ("First frame", "First and last", "Active reference")
+            or any(frame < OPENING_WINDOW for frame in metadata.get("scene_boundaries", []))):
         return None
     images = flatten_images(data.images)
     if not 0 <= index < len(images):
         return None
-    guide = fit_reference(images[index], metadata, data.width, data.height, legacy_crop="disabled")
-    return opening_thumbnail(guide)
+    keyframe = guidance != "Active reference"
+    guide = fit_reference(images[index], metadata, data.width, data.height, legacy_crop="disabled" if keyframe else None)
+    return OpeningReference(opening_thumbnail(guide), keyframe)
 
 
 def prepare_video_loop(storage, restart_part, previous=None, run_path=None, prompt_edits=None, loader_metadata=None,

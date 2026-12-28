@@ -1,5 +1,21 @@
 ## 2026-12-28
 
+### Version: 3.0.2
+
+- **Video Timeline Creator**
+  - Remove opening flash now checks H3 Active reference and can cover up to six lingering reference frames after warmup. Audio and shot timing stay in sync.
+  - Guide opening early is available for H3 lip-sync with Active reference.
+
+- **Changed files**
+  - `core/video/minimax_h3_prompts.py`
+  - `core/video/reference_fit.py`
+  - `core/video/video_checkpoint.py`
+  - `core/video/video_run.py`
+  - `js/video/creator-planning.js`
+  - `pyproject.toml`
+
+## 2026-12-28
+
 ### Version: 3.0.1
 
 - **Video Timeline Creator**

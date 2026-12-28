@@ -13,6 +13,7 @@ import numpy as np
 import torch
 
 from ..storage.json_store import read_json_object, write_json_object
+from .reference_fit import OpeningReference
 
 STORAGE_TYPE = "RVTOOLS_VIDEO_STORAGE"
 MANIFEST = "run.json"
@@ -57,7 +58,7 @@ class VideoStorage:
     run_mode: str = "New run"
     run_directory: str | None = None
     # Loop-local thumbnail for the first append only. Never written to the run.
-    opening_reference: torch.Tensor | None = field(default=None, repr=False, compare=False)
+    opening_reference: OpeningReference | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         object.__setattr__(self, "run_mode", normalize_run_mode(self.run_mode))
