@@ -1,3 +1,53 @@
+## 2026-12-28
+
+### Version: 3.0.1
+
+- **Video Timeline Creator**
+  - Arrange, replace or remove pictures in Sources, then click Build timeline to apply the image list. Edited cuts keep their timing. Discard cancels pending image changes.
+  - Missing pictures keep their slots. Build timeline preserves manual overrides in older edits, and pictures added with + New stay on the selected shot.
+  - Detect scenes can build the first timeline with pictures waiting in Sources.
+  - The local player and timeline thumbnails show how the selected video size crops or pads each picture. Sources keeps the full image visible.
+  - H3 Active reference now uses Crop to fill or Fit with padding for generation and preview. Older saved runs reopen with Original scaling.
+  - H3 lip-sync with Active reference now uses Opening warmup for part 1, including grouped shot timing. Saved runs keep their original timing.
+  - Guide opening early can ask H3 lip-sync to establish the pose during warmup. Remove opening flash covers up to three lingering frames of the input pose without shifting the audio.
+  - Story and Smart LM explain how to build ordered prompts into shots before generating drafts.
+
+- **Canvas navigation**
+  - Panning large graphs in Nodes 2.0 is smoother. RvTools now draws shadows around node frames without filtering every control inside them.
+
+- **Model and sampler dialogs**
+  - Smart Model Loader, LoRA Stack and KSampler Advanced now open preset dialogs in the center of the window. Model and LoRA file pickers open there too.
+
+- **Changed files**
+  - `core/image/image_loading.py`
+  - `core/video/creator.py`
+  - `core/video/creator_media.py`
+  - `core/video/creator_preview.py`
+  - `core/video/creator_runs.py`
+  - `core/video/creator_state.py`
+  - `core/video/frame_timeline.py`
+  - `core/video/minimax_h3_clips.py`
+  - `core/video/minimax_h3_prompts.py`
+  - `core/video/minimax_h3_segment_plan.py`
+  - `core/video/minimax_h3_segmented_conditioning.py`
+  - `core/video/reference_fit.py`
+  - `core/video/video_checkpoint.py`
+  - `core/video/video_clip_append.py`
+  - `core/video/video_run.py`
+  - `core/video/video_timeline.py`
+  - `js/models/loader.css`
+  - `js/panels/panel.css`
+  - `js/video/creator-form.js`
+  - `js/video/creator-help.js`
+  - `js/video/creator-layout.js`
+  - `js/video/creator-planning.js`
+  - `js/video/creator-sizing.js`
+  - `js/video/creator-sources.js`
+  - `js/video/creator-state.js`
+  - `js/video/creator.css`
+  - `py/video/timeline_creator.py`
+  - `pyproject.toml`
+
 ## 2026-12-27
 
 ### Version: 3.0.0

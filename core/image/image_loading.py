@@ -29,6 +29,10 @@ _cursors = OrderedDict()
 _cursor_lock = threading.RLock()
 
 
+class MissingSourceImageError(ValueError):
+    """A valid image slot whose file is unavailable."""
+
+
 def source_image_path(config):
     source = config["source"]
     filename = config["files"][source].replace("\\", "/")
@@ -38,9 +42,12 @@ def source_image_path(config):
         folder_paths.get_output_directory() if source == "output" else folder_paths.get_input_directory()
     ).resolve()
     path = (base / filename).resolve()
-    if not path.is_relative_to(base) or not path.is_file() or path.suffix.lower() not in IMAGE_EXTENSIONS:
-        raise ValueError(f"Image is missing or outside the {source} folder: {filename}")
-    return path
+    if path.is_relative_to(base) and path.suffix.lower() in IMAGE_EXTENSIONS:
+        if path.is_file():
+            return path
+        if not path.exists():
+            raise MissingSourceImageError(f"Image is missing from the {source} folder: {filename}")
+    raise ValueError(f"Image is missing or outside the {source} folder: {filename}")
 
 
 def file_fingerprint(path):

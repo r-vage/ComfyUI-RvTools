@@ -8,7 +8,7 @@ import { clamp, clone, renderKey, times } from './creator-state.js';
 import { executionTarget } from '../shared/execution-scope.js';
 import { openWriterSetup, writerSettings } from './creator-writer.js';
 import { previewOptions, previewPanel, reviewKey, seekPreview } from './creator-preview.js';
-import { canvasKey, canvasLabel } from './creator-sizing.js';
+import { canvasLabel, rememberCanvas } from './creator-sizing.js';
 import { shotPicture } from './creator-sources.js';
 
 const caption = (name, control, tip) => {
@@ -40,9 +40,9 @@ export class CreatorForm {
         })).filter(m => m.length > 0);
     }
     get videoLength() { return this.videos.reduce((a, b) => a + b.length, 0); }
-    name(m) { return (m.file || m.binding || m.id) + (m.missing ? ' · missing' : ''); }
+    name(m) { return (m.file || m.binding || m.id) + (m.shot_only ? ' · shot only' : '') + (m.missing ? ' · missing' : ''); }
     url(item) {
-        if (!item) return '';
+        if (!item || item.missing) return '';
         let ref = this.ui.files?.[item.id];
         if (item.file) {
             const path = item.file.split('/'), filename = path.pop();
@@ -177,12 +177,13 @@ export class CreatorForm {
         select.value = current;
         select.onchange = () => this.edit(() => {
             obj[key] = select.value || null;
+            if (obj === this.row && key === 'image') obj.manual_image = true;
             if (obj === this.row) this.config.automatic = false;
         });
         return caption(label, select, tip);
     }
-    check(obj, key, label, tip) {
-        return toggle(label, obj[key], () => this.edit(() => { obj[key] = !obj[key]; }), tip);
+    check(obj, key, label, tip, fallback = false) {
+        return toggle(label, obj[key] ?? fallback, () => this.edit(() => { obj[key] = !(obj[key] ?? fallback); }), tip);
     }
     text(obj, key, label, placeholder = '') {
         const input = el('textarea'); input.placeholder = placeholder; input.value = obj[key] ?? '';
@@ -216,7 +217,9 @@ export class CreatorForm {
             this.number(target, 'influence', 'Prior prompt %', 0, 1, 100));
     }
     detectButton() {
-        return action(this, 'Detect scenes', 'detect', cutRule(this.config.detection) + ' Refresh the timeline. Shots at matching start times keep their edits.');
+        const detail = this.config.shots.length ? 'Refresh cuts. Shots at matching start times keep their edits.'
+            : 'Build the first timeline using the pictures in Sources.';
+        return action(this, 'Detect scenes', 'detect', cutRule(this.config.detection) + ' ' + detail);
     }
     timing(page) {
         const c = this.config, v = c.video, d = c.detection, s = this.row;
@@ -300,10 +303,11 @@ export class CreatorForm {
             items.push(card('Shot ' + (this.index+1),tools,this.link('Shots','Editor','Review prompt and draft →')));
         }
         items.push(card('Batch actions',
-            row(action(this,'Analyze sources','analyze','Analyze unlocked shots. Target Appearance combines the video movement and the assigned picture.'),
+            el('span','ct-hint','For ordered prompts, click Build timeline first. Generate prompts uses each shot’s text. Analyze sources describes the images or footage and ignores the prompt list.'),
+            row(action(this,'Analyze sources','analyze','Describe the media in unlocked shots. This skips ordered prompts. Target Appearance combines video movement and the assigned picture.'),
                 action(this,'Analyze changed','changed','Analyze shots with new timing, media, sampling or analysis settings.')),
-            row(action(this,'Generate prompts','generate','Write drafts using the shot text and assigned pictures.'),
-                action(this,'Generate missing','missing','Write drafts only for unlocked shots with an empty prompt.'))));
+            row(action(this,'Generate prompts','generate','Write drafts using the shot text and assigned pictures. Build the timeline first to use ordered prompts.'),
+                action(this,'Generate missing','missing','Write drafts only for unlocked shots with an empty prompt. Shots with ordered prompts are skipped.'))));
         return items;
     }
     inspector(page) {
@@ -423,7 +427,7 @@ export class CreatorForm {
         if (job.before !== this.controller.value()) {
             this.status.textContent = 'The edit changed during preparation. Run again to refresh.'; this.pending = null; return;
         }
-        this.ui = { ...packet, canvasKey: canvasKey(packet.state) };
+        this.ui = { ...packet };
         // Only a matching execution may release the next queue. Never serialize this
         // approval or compare against the pre-build state, which may have no shots yet.
         if (packet.review_key) this.review = {edit:renderKey(packet.state), key:packet.review_key};
@@ -446,6 +450,7 @@ export class CreatorForm {
         this.controller.edit(state => {
             state.remember();
             state.config = packet.state;
+            rememberCanvas(this);
         });
         if (job.action === 'parts') {
             const tracks = this.shell.querySelector('.ct-scroll');
@@ -498,11 +503,13 @@ export class CreatorForm {
         this.pausePreview(); this.ui = {}; this.pending = null; this.review = null; this.index = this.position = 0;
         this.openSource = {}; this.previewSource = 'preview';
         this.edit(state => {
-            const { planning, preprocess, image_assignment, image_fit } = state.config;
+            const { planning, preprocess, image_assignment, image_fit, guide_opening, remove_opening_flash } = state.config;
             state.config = { ...JSON.parse(this.defaults), ...writerSettings(state.config) };
             if (preprocess) state.config.preprocess = preprocess;
             if (image_assignment) state.config.image_assignment = image_assignment;
             if (image_fit) state.config.image_fit = image_fit;
+            if (guide_opening != null) state.config.guide_opening = guide_opening;
+            if (remove_opening_flash != null) state.config.remove_opening_flash = remove_opening_flash;
             state.config.planning = planning;
             state.config.video.motion = !!this.controller.spec.planning.guides[planning.model];
         });
@@ -550,11 +557,16 @@ export class CreatorForm {
     showStatus() {
         const c = this.config;
         if (!c.stop) this.review = null;
+        if (c.pending_images) {
+            this.status.textContent = 'Image changes pending · Use Build timeline in Sources or Project';
+            return;
+        }
         let next = 'Ready to render';
         if (c.stop && !this.reviewedKey(c)) next = 'Review before rendering';
         else if (c.stop && this.ui.action !== 'continue') next = 'Queue again to continue';
+        const size = canvasLabel(this) || (c.shots.some(s => s.image) ? 'Build preview to get input size' : '');
         this.status.textContent = [...(this.ui.warnings ?? []), c.run ? c.run.family + ' · ' + c.run.completed + ' completed parts' : '',
-            canvasLabel(this), next].filter(Boolean).join('   ·   ');
+            size, next].filter(Boolean).join('   ·   ');
     }
     syncSummaries() {
         if (!this.pending) this.showStatus();

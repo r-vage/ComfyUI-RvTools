@@ -267,6 +267,20 @@ def prompt_items(value):
     return result or [""]
 
 
+def _guide_opening(prompt, crop_frames):
+    """Give the first shot time to settle without adding a cut or a visible-start cue."""
+    visual, _ = _split_audio_sections(prompt)
+    visual = visual.rstrip()
+    # Do not mistake a portrait aspect such as 9:16 for a shot timestamp.
+    if not visual or re.search(r"\b(?:at\s+\d+:\d{2}|\d+:\d{2}\.\d+|0+:\d{2})\b", visual, re.IGNORECASE):
+        return prompt
+    # One third of the actual hidden prefix, capped at one second.
+    ms = min(1000, round(crop_frames * 1000 / (3 * H3_FPS)))
+    cue = (f"At 00:{ms // 1000:02}.{ms % 1000:03}, the subject is already in the described opening pose and framing. "
+           "Movement continues smoothly in sync with the audio.")
+    return _visual_prompt(visual, cue, native=False, supplied_audio=True) + prompt[len(visual):]
+
+
 def segment_prompt(prompts, prompt_index, first_part_prompt="", plan=None, task=None):
     if task is not None and "prompt_override" in task:
         override = task["prompt_override"]
@@ -274,7 +288,12 @@ def segment_prompt(prompts, prompt_index, first_part_prompt="", plan=None, task=
             raise ValueError("Part prompt override must be nonblank text.")
         return override
     if plan is not None and "reviewed_prompts" in plan:
-        return plan["reviewed_prompts"][prompt_index]
+        selected = plan["reviewed_prompts"][prompt_index]
+        creator = (plan.get("source_metadata") or {}).get("creator") or {}
+        if (creator.get("guide_opening") and task and task.get("task_index") == 0
+                and task.get("has_start_guide") and task.get("crop_start_frames", 0) >= 3):
+            return _guide_opening(selected, task["crop_start_frames"])
+        return selected
     lines = prompt_items(prompts)
     selected = lines[prompt_index] if 0 <= prompt_index < len(lines) else lines[0]
     opening = bool(first_part_prompt.strip())

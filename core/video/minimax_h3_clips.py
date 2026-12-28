@@ -189,7 +189,7 @@ def clip_conditioning(plan, index, clip, vae, width, height, seed,
         last = None
     references = flatten_images(images) if reference_mode == "reference_images" and not plan.soundtrack_only else []
     if active_reference is not None:
-        references = [active_reference]
+        references = [fit_reference(active_reference, metadata, width, height)]
     if references:
         if len(references) > 9:
             raise ValueError("H3 reference_images supports at most 9 images; select fewer timeline slots.")

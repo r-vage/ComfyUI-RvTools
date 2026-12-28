@@ -4,8 +4,8 @@ import { runActions } from '../panels/panel-run.js';
 import { button, describe, modeTips, overlay, row } from './creator-help.js';
 import { generation, renderSummary } from './creator-planning.js';
 import { preprocessing } from './creator-preprocessing.js';
-import { assignmentControls, sources } from './creator-sources.js';
-import { canvasLabel } from './creator-sizing.js';
+import { assignmentControls, buildButton, sources } from './creator-sources.js';
+import { canvasLabel, frameReferences } from './creator-sizing.js';
 import { previewPanel } from './creator-preview.js';
 import { timeline } from './creator-tracks.js';
 
@@ -36,7 +36,7 @@ const pages = {
     },
     Render: {
         Settings: 'Render family · Size · Aspect · Resolution · Width · Height · Reference fit · Image guidance · H3 shots',
-        Advanced: 'Advanced planning · H3 capacity · Opening warmup · Max group · Later warmup · WAN context · WAN overlap',
+        Advanced: 'Advanced planning · H3 capacity · Opening warmup · Guide opening early · Remove opening flash · Max group · Later warmup · WAN context · WAN overlap',
         Motion: 'Source motion · Guide · Reference footage · Prepared control video · Pose · Depth · Outlines · Strength · Max part · Audio mode · Control patch · H3 prompt template · LTX Control LoRA',
         Parts: 'Calculate parts · Render summary · Report · Restart',
     },
@@ -140,7 +140,7 @@ function find(form) {
 function help(form) {
     const dialog = overlay(form, 'Video Timeline Creator');
     for (const [title, text] of [
-        ['Start', 'Drop media in Sources or connect Creator Inputs. Choose a mode under Project, then Build timeline. For a saved run, choose Resume in Storage and use Project → Runs → Open run.'],
+        ['Start', 'Drop media in Sources or connect Creator Inputs. Choose a mode under Project, then Build timeline. When you change the image list, build again to apply the new order. For a saved run, choose Resume in Storage and use Project → Runs → Open run.'],
         ['Review', 'Drag the ruler to seek and shot edges to move cuts. Pin edit keeps the selected prompt and reference in place as you browse. Play uses local media. Build preview queues Creator and its inputs to prepare the movie with sound.'],
         ['Draft', 'Set up Smart LM under Shots. Review suggestions in Editor before applying them. Locked prompts are skipped.'],
         ['Render', 'Choose the matching preset on Smart Model Loader. Calculate parts shows the plan. Pause for review stops a changed queue at Creator once. Queue again unchanged or use Continue to send the workflow through.'],
@@ -222,11 +222,13 @@ function footer(form) {
     const go = button('Continue ↗', 'Submit the full workflow once with this edit. Pause for review keeps its setting.',
         () => form.run('continue'), 'Queue this edit for rendering once');
     go.className = 'ct-continue';
-    go.disabled = !form.config.shots.length;
+    go.disabled = !form.config.shots.length || !!form.config.pending_images;
+    const parts = action(form, 'Calculate parts', 'parts', 'Plan the timeline without loading models or sampling.');
+    parts.disabled = !!form.config.pending_images;
+    if (form.config.pending_images && !form.config.shots.length) preview.disabled = true;
     form.status = el('div', 'ct-status');
     form.status.setAttribute('role','status');
-    bar.append(preview, action(form, 'Calculate parts', 'parts', 'Plan the timeline without loading models or sampling.'),
-        form.status, stop, go);
+    bar.append(preview, parts, form.status, stop, go);
     form.showStatus();
     return bar;
 }
@@ -241,13 +243,14 @@ function project(form, page) {
             card('Shared prompts', form.text(c,'direction','Global direction','Shared camera, style or subject…'),
                 form.text(c,'sound','Global sound','Ambience, dialogue or effects…'))];
         if (c.mode === 'story') items.push(card('Story', form.text(c,'brief','Story brief'),
-            form.text(c,'storyboard','Ordered prompts','One shot per line')));
+            form.text(c,'storyboard','Ordered prompts','One shot per line'),
+            el('span','ct-hint','Click Build timeline before using Smart LM. Each line becomes a shot prompt.'),
+            buildButton(form)));
         return [...items, form.link('Project','Build','Build options →')];
     }
     if (page === 'Build') return [
         card('Build · ' + modes[c.mode], form.number(c,'duration','Default (s)', .01), form.number(c,'count','Target shots',1,1,4096),
-            row(action(form,'Build timeline','build','Read connected media, prompts and timing. After changing cuts, use Detect scenes to refresh the timeline.'),
-                form.detectButton())),
+            row(buildButton(form), form.detectButton())),
         card('Other settings', form.link('Timing','Detection','Scene detection'), form.link('Timing','Audio','Timing and audio'),
             form.link('Shots','Smart LM','Smart LM setup and batch actions')),
     ];
@@ -307,6 +310,7 @@ export function renderLayout(form) {
         };
     }
     if (!form.dialog && form.shell.parentElement !== form.root) form.root.replaceChildren(form.shell);
+    frameReferences(form);
     const rail = el('aside','ct-rail'), work = el('div','ct-work');
     form.tabs = el('nav','ct-tabs');
     form.subs = el('nav','ct-subs');

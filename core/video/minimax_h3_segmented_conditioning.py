@@ -181,15 +181,19 @@ def encode_segment(
             previous = segment_prompt(prompts, prior["prompt_index"], first_part_prompt, segment_plan, prior)
             clip = transition_clip(clip, previous, selected_prompt, percent)
 
+    metadata = (segment_plan or {}).get("source_metadata")
     if conditioning_family == "ref2va_active_reference":
         if has_start_guide or has_last_image:
             raise ValueError(
                 "Ref2VA cannot receive positional start or endpoint guides."
             )
-        target_width, target_height = _reference_geometry(
-            source, width, height, ref_image_size
-        )
-        resized = fit_reference(source, None, target_width, target_height, legacy_crop="disabled")
+        # Ref2VA's "match" limits area only. Frame the Creator image before
+        # computing the reference token grid, just as for native H3.
+        framed = fit_reference(source, metadata, width, height)
+        target_width, target_height = _reference_geometry(framed, width, height, ref_image_size)
+        resized = framed
+        if framed is source or framed.shape[1:3] != (target_height, target_width):
+            resized = fit_reference(framed, None, target_width, target_height, legacy_crop="disabled")
         prompt = selected_prompt
         if "<picture 1>" not in prompt.casefold():
             prompt = (
@@ -232,7 +236,6 @@ def encode_segment(
             "start_guide_frame_index must be -1 when no start guide exists."
         )
 
-    metadata = (segment_plan or {}).get("source_metadata")
     first = fit_reference(source, metadata, width, height, legacy_crop="disabled")
     token_images = [first]
     keyframes = []

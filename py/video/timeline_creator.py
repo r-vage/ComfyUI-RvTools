@@ -134,7 +134,7 @@ class VideoTimelineCreator(io.ComfyNode):
                 ui["targets"] = [s for index, s in zip(writer.selected, writer.ids, strict=True) if index not in skipped]
                 ui["warnings"].append("No usable draft for shots " + ", ".join(str(i + 1) for i in skipped))
             ui["drafts_ready"] = True
-        if embedded or ui["action"] == "assign_images" or ui["action"] in PREVIEWS or (
+        if embedded or ui["action"] in ("capture", "assign_images") or ui["action"] in PREVIEWS or (
                 ui["state"]["stop"] and ui["action"] not in ("continue", "parts") and not output["creator_writer"]):
             blocked = ExecutionBlocker(None)
             blocked.previews = output["creator_previews"]

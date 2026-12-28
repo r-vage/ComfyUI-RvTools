@@ -47,6 +47,8 @@ def parse_state(raw):
     state = deepcopy({**DEFAULTS, **raw})
     if state.get("image_fit", "legacy") not in ("legacy", "crop", "fit"):
         raise ValueError("Choose a supported reference fit in Generation.")
+    if type(state.get("remove_opening_flash", True)) is not bool or type(state.get("guide_opening", False)) is not bool:
+        raise ValueError("Opening guidance and flash removal must be on or off.")
     if state.get("image_assignment", IN_ORDER) not in IMAGE_ASSIGNMENTS:
         raise ValueError("Choose a supported image assignment in Sources.")
     if state.get("writer_mode", "loader") not in ("creator", "loader") or type(state.get("writer_keep_loaded", True)) is not bool:
@@ -83,8 +85,8 @@ def parse_state(raw):
     for key in ("resolution", "aspect"):
         if state[key] not in ("inherit", "auto", "custom", *VIDEO_SIZING[key + "s"]):
             raise ValueError(f"Invalid canvas {key}.")
-    for key, limit in (("shots", 4096), ("media", 512)):
-        rows = state[key]
+    for key, limit in (("shots", 4096), ("media", 512), ("pending_images", 512)):
+        rows = state.get(key, [])
         if not isinstance(rows, list) or len(rows) > limit:
             raise ValueError(f"Use at most {limit} {key}.")
         ids = set()
@@ -92,7 +94,10 @@ def parse_state(raw):
             if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not 0 < len(row["id"]) <= 128 or row["id"] in ids:
                 raise ValueError(f"Every entry in {key} requires a distinct ID.")
             ids.add(row["id"])
-            if key == "media":
+            if key == "pending_images":
+                if row.get("kind") != "image":
+                    raise ValueError("Only pictures can be staged in the image row.")
+            elif key == "media":
                 if row.get("kind") not in ("image", "video", "audio"):
                     raise ValueError("Unknown source type.")
                 for field in ("start", "end"):
@@ -190,8 +195,16 @@ def distribute(count, total, audio, settings):
     return starts[1:-1]
 
 
-def image_slots(state, images, video, boundaries, manual):
+def assignment_images(state):
+    """Keep missing slots in sequence. Only explicit removal may shift later images."""
+    return [m["id"] for m in state["media"] if m["kind"] == "image" and not m.get("shot_only")]
+
+
+def image_slots(state, images, video, boundaries=None):
     """Choose one picture per editorial shot, before any render-capacity splits."""
+    rows = state["shots"]
+    boundaries = boundaries or edges(rows)
+    manual = (i > 0 and row.get("origin") == "manual" for i, row in enumerate(rows))
     starts, total = boundaries[:-1], boundaries[-1]
     mode = state.get("image_assignment", IN_ORDER)
     sources = ()
@@ -210,18 +223,58 @@ def image_slots(state, images, video, boundaries, manual):
     return [images[i] if i is not None else None for i in indices]
 
 
-def build_shots(state, pipe, images, video, video_duration, audio_duration, action, activity_audio=None):
+def apply_image_sources(state):
+    """Commit a Sources edit without moving the audio and video rows relative to each other."""
+    pending = state.pop("pending_images")
+    retained = {row["id"] for row in pending}
+    for row in state["media"]:
+        if row["kind"] == "image" and row["id"] not in retained and row.get("binding"):
+            state["removed"].append(row["binding"])
+    replacements = iter(pending)
+    media = [next(replacements, None) if row["kind"] == "image" else row for row in state["media"]]
+    state["media"] = [row for row in media if row is not None] + list(replacements)
+
+
+def _assign_references(state, images, video, *, replace_manual=False, boundaries=None, keep=()):
+    rows = state["shots"]
+    slots = image_slots(state, images, video, boundaries)
+    available = {m["id"] for m in state["media"] if m["kind"] == "image"}
+    for row, image in zip(rows, slots, strict=True):
+        if row.get("image") is not None and row["image"] not in available:
+            row["image"] = None
+            row["manual_image"] = False
+        if row["id"] in keep or row.get("locked") or (row.get("manual_image") and not replace_manual):
+            continue
+        row["manual_image"] = False
+        row["image"] = image
+    state.pop("parts", None)
+
+
+def _update_prompt(row, prompt):
+    # Analysis stores its own restore text. Only refresh untouched input text or an empty shot.
+    unchanged = row["prompt"] == row.get("original") and not row.get("analysis_key")
+    if not row.get("locked") and (not row["prompt"] or unchanged):
+        row.update(prompt=prompt, original=prompt)
+
+
+def build_shots(state, pipe, previous_images, video, video_duration, audio_duration, action,
+                activity_audio=None, *, updating_images=False):
     old = state["shots"]
+    images = assignment_images(state)
     if action == "assign_images":
         if not old or not images:
             raise ValueError("Add images and build the timeline before assigning references.")
-        manual = (i > 0 and row.get("origin") == "manual" for i, row in enumerate(old))
-        slots = image_slots(state, images, video, edges(old), manual)
-        for row, image in zip(old, slots, strict=True):
-            if not row.get("locked"):
-                row["image"] = image
-        state.pop("parts", None)
+        _assign_references(state, images, video, replace_manual=True)
         return
+    if old and action not in ("build", "detect", "retime"):
+        return
+    # Older editors recorded manual edits at timeline level. Compare with the
+    # original order before a reorder or a changed connection can mask an override.
+    if (action in ("build", "detect") and previous_images and not state["automatic"]
+            and any("manual_image" not in row for row in old)):
+        expected = image_slots(state, previous_images, video)
+        for row, image in zip(old, expected, strict=True):
+            row.setdefault("manual_image", row.get("image") != image)
     prompts = pipe.get("scene_prompts") or []
     if isinstance(prompts, str):
         prompts = [prompts]
@@ -249,20 +302,30 @@ def build_shots(state, pipe, images, video, video_duration, audio_duration, acti
         state["detection"]["manual"] = ""
         state["automatic"] = False
         return
-    if old and not state["automatic"] and action == "build" and not source_cuts and not state["detection"]["manual"].strip():
-        # A refresh must not collapse manually split or duplicated shots to the default count.
-        if len(prompts) <= len(old) and state["count"] <= len(old):
-            for i, row in enumerate(old):
-                if i < len(prompts) and not row["prompt"] and not row.get("locked"):
-                    row.update(prompt=prompts[i], original=prompts[i])
+    if old and action == "build":
+        # Detect scenes owns the manual cut list once a timeline has been edited.
+        keep_timing = not state["automatic"] and (updating_images or (not source_cuts and state["count"] <= len(old)))
+        clear_stills = (updating_images and state["count"] == 1 and not (
+            state["media"] or prompts or clock or source_cuts or state["detection"]["manual"].strip()))
+        # A shorter list can remove its own unchanged prompts, but keep user edits and locks.
+        protected = any(
+            s.get("locked") or s.get("draft") is not None or s.get("transition")
+            or s.get("manual_image") or s.get("analysis_key")
+            or (s["prompt"] and (not prompts or s["prompt"] != s.get("original")))
+            for s in (old if clear_stills else old[count:])
+        )
+        if (keep_timing or protected) and len(prompts) <= len(old):
+            for row, prompt in zip(old, prompts):
+                _update_prompt(row, prompt)
+            _assign_references(state, images, video)
             return
-        count = max(count, len(old))
-    rebuild = not old or action in ("build", "detect")
-    if old and state["automatic"] and (len(prompts) > len(old) or (not prompts and count > len(old))
-                                       or (action == "capture" and clock and abs(edges(old)[-1] - clock) > Fraction(1, 1000))):
-        rebuild = True
-    if not rebuild:
-        return
+        if clear_stills:
+            # Removing the last still from an image-only sequence leaves an empty editor.
+            state["shots"] = []
+            state.pop("parts", None)
+            return
+        if not state["automatic"] and not source_cuts:
+            count = max(count, len(old))
     total = clock or seconds(state["duration"]) * count
     if old and (action == "detect" or not clock and action == "build" and not state["automatic"]):
         total = edges(old)[-1]
@@ -287,19 +350,19 @@ def build_shots(state, pipe, images, video, video_duration, audio_duration, acti
     by_time = {round(float(t), 7): item for t, item in zip(starts, old)}
     result = []
     boundaries = [Fraction(), *sorted(cuts), total]
-    slots = image_slots(state, images, video, boundaries, (cuts.get(t) == "manual" for t in boundaries[:-1]))
+    keep = set()
     for i, (start, end) in enumerate(pairwise(boundaries)):
         previous = by_time.get(round(float(start), 7)) if action == "detect" else old[i] if i < len(old) else None
-        image = slots[i]
         prompt = prompts[i] if i < len(prompts) else ""
-        row = dict(previous) if previous else shot(end - start, prompt, image)
-        if previous and not row.get("locked") and not row.get("prompt") and prompt:
-            row.update(prompt=prompt, original=prompt)
-        if not row.get("image") and state["automatic"]:
-            row["image"] = image
+        row = dict(previous) if previous else shot(end - start, prompt)
+        if previous and i < len(prompts) and (action == "build" or not row["prompt"]):
+            _update_prompt(row, prompt)
+        if action == "detect" and previous and (row.get("image") or not state["automatic"]):
+            keep.add(row["id"])
         row.update(duration=float(end - start), origin=cuts.get(start, "start"))
         result.append(row)
     state["shots"] = result
+    _assign_references(state, images, video, boundaries=boundaries, keep=keep)
     if action == "detect":
         state["automatic"] = False
 

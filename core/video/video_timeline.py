@@ -564,7 +564,7 @@ def _group_frame_limit(seconds, fps):
 def _group_shots(shots, model, guidance, cap, max_visible_frames, opening, later, closing, keep_source_joins, boundaries, motion):
     """Pack whole shots. A shot longer than one render keeps its normal continuations."""
     segmented = model == MODELS[1]
-    prefix = later if segmented and guidance == GUIDES[2] else opening
+    prefix = opening
     first = 0
     groups = []
     for i, shot in enumerate(shots[1:], 1):

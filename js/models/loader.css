@@ -185,6 +185,7 @@
 .rv-loader-source { margin: 5px 0; }
 .rv-loader-source summary { cursor: pointer; color: var(--rv-muted); }
 .rv-loader-dialog {
+    position: fixed; inset: 0; margin: auto;
     font: 13px/1.4 Arial, sans-serif; color: var(--rv-text); background: var(--rv-node-bg); border: 1px solid var(--rv-control-border);
     border-radius: 10px; padding: 14px; width: min(560px, 90vw); max-height: 80vh;
     box-shadow: var(--rv-dialog-shadow);

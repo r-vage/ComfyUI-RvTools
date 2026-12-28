@@ -24,7 +24,7 @@ Open **Shots → Editor** and seek to two seconds. Look for **Shot 2 / 4** above
 | Tab | What to do |
 |---|---|
 | Project | Choose **Story** for the example. Set direction, build from connected inputs, or open a saved run. |
-| Sources | Add or trim media, assign pictures, isolate the foreground or prepare a motion guide. |
+| Sources | Arrange pictures, then click **Build timeline** to apply the list. **Discard** cancels pending image changes. You can also trim clips, isolate the foreground or prepare a motion guide. |
 | Timing | Nudge a cut by one frame, detect scenes, route recordings and set the default transition. |
 | Shots | Edit the selected shot, review drafts, configure Smart LM, override a transition or inspect saved prompts. |
 | Render | Set the family and size, adjust planning and motion settings, and inspect calculated parts. |
@@ -61,9 +61,13 @@ Try checking the next cut while you write. With shot 2 selected, click **Pin edi
 
 </details>
 
+Compare the original in **Sources** with the picture in the player and timeline. Change **Render → Settings → Reference fit** to see a centered crop or the whole picture with black padding. After changing the size upstream, click **Build preview** to refresh the frame.
+
 **Play** uses local media. **Build preview** queues through Creator to make a review movie with the selected soundtrack. After changing a cut, rebuild to check the timing. With **Pause for review** enabled, the first regular queue after an edit pauses at Creator. Queue again unchanged or use **Continue** to send the edit downstream once. [Check preview sources and sound](../Workflows.md#watch-the-edit-before-generation).
 
 ## Smart LM setup in Creator
+
+For an ordered prompt list, click **Build timeline** first. Then use **Generate prompts** to draft from each shot’s text and picture. **Analyze sources** describes the media and ignores the list.
 
 Open **Shots → Smart LM → Setup…**. Select a compatible model for each action. [Analyze one shot](../Workflows.md#review-smart-lm-drafts), review the draft, then apply it. Generating a new draft can replace one still awaiting review.
 

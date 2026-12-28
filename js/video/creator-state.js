@@ -8,13 +8,14 @@ export const uid = () => uuid();
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const times = shots => shots.reduce((t, s) => { t.push(t.at(-1) + s.duration); return t; }, [0]);
 export const blank = (duration, image = null) => ({
-    id: uid(), duration, image, origin: 'manual', prompt: '', original: '', locked: false,
+    id: uid(), duration, image, manual_image: false, origin: 'manual', prompt: '', original: '', locked: false,
 });
 
 // Only the edit sent downstream needs another stop. Pending drafts, shot locks,
 // writer setup, preview navigation and calculated part metadata do not change it.
 export function renderKey(c) {
     return JSON.stringify([c.run?.revision, c.planning, c.preprocess, c.resolution, c.aspect, c.image_fit, c.width, c.height,
+        c.guide_opening ?? false, c.remove_opening_flash ?? true,
         c.media, c.removed, c.video.audio, c.video.motion, c.audio.master, c.audio.fit, c.audio.soundtrack,
         c.audio.conditioning_audio, c.audio.timing_audio, c.audio.activity_audio, c.direction, c.sound,
         c.transition, c.shots.map(s => [s.id, s.duration, s.origin, s.image, s.prompt, s.transition])]);
@@ -45,6 +46,18 @@ export class CreatorState {
         this.undo = []; this.redo = [];
     }
     value() { return JSON.stringify(this.config); }
+    get imageSources() {
+        return this.config.pending_images ?? this.config.media.filter(m => m.kind === 'image');
+    }
+    editImages(edit) {
+        const c = this.config;
+        // Keep the live references available to the player until a build succeeds.
+        const live = c.media.filter(m => m.kind === 'image');
+        const images = clone(c.pending_images ?? live);
+        edit(images);
+        if (JSON.stringify(images) === JSON.stringify(live)) delete c.pending_images;
+        else c.pending_images = images;
+    }
     remember() {
         this.undo.push(this.value());
         if (this.undo.length > 50) this.undo.shift();
@@ -68,7 +81,9 @@ export class CreatorState {
     change(action, i, at) {
         const c = this.config, rows = c.shots, row = rows[i], next = rows[i + 1];
         if (action === 'add') {
-            rows.splice(i + 1, 0, blank(c.duration, row?.image ?? c.media.find(m => m.kind === 'image')?.id));
+            const shared = c.media.filter(m => m.kind === 'image' && !m.shot_only);
+            const source = shared.find(m => m.id === row?.image) ?? shared[0];
+            rows.splice(i + 1, 0, blank(c.duration, source?.id));
             i++;
         } else if (action === 'split' && row) {
             const offset = at - times(rows)[i];
@@ -92,11 +107,13 @@ export class CreatorState {
         c.automatic = false;
         return Math.min(i, rows.length - 1);
     }
-    remove(item) {
+    remove(item, sources) {
         const c = this.config;
-        c.media.splice(c.media.indexOf(item), 1);
+        const index = sources.findIndex(m => m.id === item.id);
+        if (index < 0) return;
+        sources.splice(index, 1);
+        if (item.kind === 'image') return;
         if (item.binding) c.removed.push(item.binding);
-        for (const s of c.shots) if (s.image === item.id) s.image = null;
         for (const [k, v] of Object.entries(c.audio)) if (v === item.id) c.audio[k] = k === 'master' ? 'auto' : 'inherit';
     }
 }

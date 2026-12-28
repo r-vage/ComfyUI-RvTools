@@ -11,6 +11,7 @@ import torch
 
 from ..audio.audio import load_audio_file, save_audio_preview
 from ..image.image_helpers import flatten_images, picture_key, pil2tensor, tensor2pil
+from ..image.image_loading import MissingSourceImageError
 from ..image.image_timeline_loader import image_path
 from ..image.resolution_sizing import VIDEO_SIZING, preset_dimensions
 from .creator_state import ROLES, seconds
@@ -173,7 +174,11 @@ def resolve_media(state, pipe, bindings, previews):
     present = {row.get("binding") for row in state["media"]}
     for key, (kind, _) in bindings.items():
         if key not in present and key not in state["removed"]:
-            state["media"].append({"id": key, "kind": kind, "binding": key})
+            row = {"id": key, "kind": kind, "binding": key}
+            state["media"].append(row)
+            # A capture can discover new connections while the image row is being edited.
+            if kind == "image" and "pending_images" in state:
+                state["pending_images"].append(row)
     if len(state["media"]) > 512 or len({m["id"] for m in state["media"]}) != len(state["media"]):
         raise ValueError("Use up to 512 distinct media slots, including connected sources.")
     pictures, recordings, videos, files, owners = {}, {}, [], {}, []
@@ -184,7 +189,7 @@ def resolve_media(state, pipe, bindings, previews):
         if row.get("file"):
             try:
                 value = local_media(row)
-            except FileNotFoundError:
+            except (FileNotFoundError, MissingSourceImageError):
                 row["missing"] = True
                 continue
         elif binding and binding[0] == kind:

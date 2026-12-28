@@ -91,7 +91,8 @@ def _task_prefix(
     opening_warmup_frames: int = 0,
 ) -> tuple[int, bool, bool, str]:
     if conditioning_family == "ref2va_active_reference":
-        return warmup_frames, False, False, "reference_warmup"
+        prefix = opening_warmup_frames if is_first_task else warmup_frames
+        return prefix, False, False, "reference_warmup"
     if is_first_task:
         return opening_warmup_frames, True, False, "initial_warmup" if opening_warmup_frames else "initial_source"
     if is_transition_start:

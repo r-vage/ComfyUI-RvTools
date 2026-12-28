@@ -198,9 +198,9 @@ For scene descriptions use the following sequence.
 
 Start with **Video Timeline Creator (Pipe)** and drop files into Sources. For connected media, place **Video Timeline Creator Inputs** before the editor. Connect **Video Timeline Creator Outputs** after it. The editor has one optional PIPE input and one PIPE output. Its configuration travels with the workflow. Uploaded files stay in ComfyUI input.
 
-1. Choose **Manual**, **From video**, **From audio** or **Story** in **Project → Direction**. Drop files onto **+** in **Sources → Media** or click **Project → Build → Build timeline** to read connections. Use **Find control** to locate any setting. The player and timeline stay visible as you change tabs.
-2. The image, video and audio rows scroll horizontally. Hover over a thumbnail or speaker icon to see its filename. Click it to preview, trim, move or replace the source. Reset restores a connected reference. Replacing a shared slot updates every shot using it. **+ New** in **Shots → Editor** changes only the selected shot. A single picture can supply any number of shots. The editor accepts an IMAGE batch or a list of batches.
-3. After changing **Cuts/s** or other cut settings, click **Detect scenes** once. It refreshes the timeline automatically, so you can skip **Build timeline**. In manual or combined mode, enter cut times in seconds separated by commas. Drag a boundary to make it manual. Manual cuts use the warning color and detected cuts use the theme accent. Hover over a boundary to see its origin and time, or over a control to learn what it changes. Set the analysis frame budget under **Timing → Detection**. Switch off individual video uses to keep footage for description or motion while another track sets the duration.
+1. Choose **Manual**, **From video**, **From audio** or **Story** in **Project → Direction**. Drop files onto **+** in **Sources → Media**. Arrange the pictures, then click **Build timeline** beside **Images** or in **Project → Build**. This also reads connected media and ordered prompts. Use **Find control** to locate any setting.
+2. Click a thumbnail to preview, move, replace or remove a source. **Reset** restores a connected reference. Image changes stay pending until you build again. **Discard** restores the previous image list. **Undo** can reverse a build. To replace just one shot’s reference immediately, use **+ New** in **Shots → Editor**. A single picture can supply any number of shots. The editor accepts an IMAGE batch or a list of batches.
+3. After changing **Cuts/s** or other cut settings, click **Detect scenes** once. On an empty timeline it builds the first shots using the pictures in **Sources**. On an existing timeline it refreshes cuts and leaves pending picture edits for **Build timeline**. In manual or combined mode, enter cut times in seconds separated by commas. Drag a boundary to make it manual. Manual cuts use the warning color and detected cuts use the theme accent. Hover over a boundary to see its origin and time, or over a control to learn what it changes. Set the analysis frame budget under **Timing → Detection**. Switch off individual video uses to keep footage for description or motion while another track sets the duration.
 4. With **Pause for review** enabled, the first regular queue pauses at Creator for review. Queue again to continue downstream. Further queues pass through until you change the shots, applied prompts, media or render settings. Browsing shots and editing an unapplied draft keep the review valid. Reopening the workflow starts a fresh review. **▶ Run to this node** and **Build preview** always end at Creator. **Continue** runs the full workflow immediately and keeps the current review setting.
 5. Split at the cursor, merge with the next shot, duplicate, move or remove shots. Set individual lengths and prompts in the inspector. Use **Story** for a brief and shot count or one prompt per line. Connect ordered strings to `scene_prompts`, internal cut times to `cut_times` and total seconds to `storyboard_duration` for a timed storyboard. Keep global direction and sound separate from shot prompts. The planner applies them at generation time.
 6. Choose the master audio or mute it. Advanced routing can select different timing, conditioning, soundtrack and activity recordings. **From audio** uses the timing recording's selected duration. Automatic distribution can search for silence or returning activity. Trim excess audio, pad short recordings with silence or repeat them. Rebuild to refresh the waveform after changing routes. Use **Fit duration** to scale edited shots to the timing source while keeping their relative lengths.
@@ -216,7 +216,11 @@ Use **Smart Folder → Video → Include → Size**, **Resolution Pipe** or **Ti
 
 Leave both Creator controls on **Inherit** to keep the size supplied by the pipe. With a resolution preset, **Inherit** uses the incoming aspect if available. **Auto** aspect follows the first available picture or video. Both fall back to 4:3 when no shape is available. The older **Auto · 480 px** resolution remains available. Changing the canvas applies to every shot.
 
-Choose **Render → Settings → Reference fit** for pictures used as keyframes. New Creator nodes use **Crop to fill**, which centers the picture and trims the excess. **Fit with padding** keeps the entire picture and adds black borders. Check the framing with **Build preview → Timeline edit**. Both options preserve proportions and leave the saved pictures intact. H3 active references use their own aspect ratio. Older edits keep **Original scaling**, which can stretch a picture. Changing the fit on a saved run requires rendering from part 1.
+Choose **Render → Settings → Reference fit** for keyframes and H3 **Active reference**. **Crop to fill** centers each picture and trims the excess. **Fit with padding** keeps the entire picture and adds black borders. The local player and the **Shots** and **References** tracks show the framing at the selected video size. **Sources** keeps the originals visible.
+
+Manual size changes update the frame immediately. If you change the input size upstream or open an older workflow with inherited dimensions, click **Build preview** to refresh the frame. Save the workflow to keep the last input size in the editor.
+
+New Creator nodes default to **Crop to fill**. Older H3 Active reference runs reopen with **Original scaling** to reproduce the source aspect used at generation. This option can stretch keyframes. To reframe a saved run, choose **Crop to fill** or **Fit with padding** and render from part 1.
 
 #### Use the voice from a song for lip-sync
 
@@ -232,7 +236,11 @@ The H3 planner supplies a short articulation cue when needed. It leaves your own
 
 #### Assign images across shots
 
-Choose **Sources → Assignment → Image assignment** before building a timeline. For existing shots, select a mode and click **Assign images**. This queues Creator and its inputs, replaces references on unlocked shots and keeps the cuts, durations, prompts and drafts. Locked shots keep their pictures and count toward the sequence. **Undo** restores the previous assignments. Reapply after reordering images or editing the cuts.
+Choose **Sources → Assignment → Image assignment** before building a timeline. **Build timeline** follows the new source order. A simple sequence can grow or shrink with the image list. If you have edited the cuts or used **Detect scenes**, the shots keep their timing. Manually chosen references and locked shots keep their slots while those slots exist. Replacing a slot updates every use of that picture. Removing a locked shot’s picture leaves that shot without a reference.
+
+Pictures uploaded with **+ New** appear in **Sources** as **shot only**. You can select one manually for another shot. Automatic assignment skips these pictures. A missing picture keeps its place in the sequence. Reconnect, replace or remove it before rendering a shot that uses it.
+
+To keep the existing shot count and timing while replacing even manually chosen pictures on unlocked shots, click **Assign images**. This also applies pending image changes. Locked shots count toward the sequence. **Undo** restores the previous assignments.
 
 | Mode | How Creator selects a picture |
 |---|---|
@@ -272,6 +280,8 @@ When analysis and guidance both use the foreground, Creator prepares the trimmed
 
 #### Review Smart LM drafts
 
+**Using ordered prompts?** Enter one line per shot in **Story** or connect a list to `scene_prompts`. Click **Build timeline** after each list change. Check the shot text in **Shots → Editor**, then choose **Generate prompts**. **Analyze sources** describes the images or video and ignores the prompt list. **Generate missing** skips shots that already have text.
+
 Open **Shots → Smart LM → Setup…** and set **Run Smart LM in** to **Timeline Creator**. Choose a model, task, context size and maximum response length separately for drafting and analysis. **Keep model loaded** reuses the model across shots. **Save** stores your choices in Creator without starting a queue. Save the workflow to keep them across sessions.
 
 When switching from a connected loader, Creator copies its model and token limits unless you already chose overrides. Check both models and save the setup before disconnecting the old branch. For a smaller system, try **256** max tokens for drafts. Leave room for a complete scene observation during analysis.
@@ -287,6 +297,13 @@ Existing workflows can keep **Connected Smart LM Loader**. Connect Creator Outpu
 #### Plan, render and reopen
 
 Choose a render family under **Render → Settings**. Select the matching preset on **Smart Model Loader**. Changing the family in Creator changes the frame rate and planning rules while the loader keeps its own selection. Choose the matching preset there when switching families or resuming a saved run. **Advanced planning** exposes the applicable H3 capacity, grouping and warmup or WAN context and overlap. **Resolution** and **Aspect** set to **inherit** use the incoming canvas or the first available visual source. Reopening an inherited canvas keeps the saved dimensions.
+
+For H3, **Render → Advanced → Opening warmup (s)** controls the hidden lead-in for part 1, including **Active reference**. Set it to zero to start immediately. **Later warmup (s)** applies to subsequent renders that start fresh. Motion continuations use their own overlap. Reopened runs keep the warmup they actually rendered with.
+
+With **First frame** or **First and last**, H3 can still use the guide throughout generation. Two controls help if the source pose persists into playback after warmup.
+
+- **Guide opening early** is optional for **H3 lip-sync**. It asks for the opening pose and framing one third into warmup, up to one second. A two-second warmup gives the first part a single cue at **00:00.667**. The cue leaves the timeline cuts and audio unchanged. The Part Prompt Editor shows the final text. Timed prompts and explicit part overrides keep their own wording.
+- **Remove opening flash** is on by default. If the first one to three frames still match the input and then jump to a steady new view, the first settled frame fills those positions. The audio and remaining frames keep their timestamps. Connect the `storage` output of **Video Loop Start** to the append node. Turn this option off to inspect the raw opening when testing the cue.
 
 Click **Calculate parts** to display the render summary and parts track directly in Creator. Expand the summary for the planning report. This works with just the editor and its sources. Recalculate after edits. Connect the `timeline` output of **Video Timeline Creator Outputs** to both `plan` and `creator_plan` on **Video Loop Start**, along with the Creator `width` and `height`. The optional `report` output carries the same plan details. Keep model loading, conditioning, sampling, decoding and export on the render branch.
 

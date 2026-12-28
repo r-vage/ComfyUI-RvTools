@@ -61,6 +61,18 @@ export function generation(form, page) {
         if (h3) {
             extra.append(form.number(planning, 'h3_capacity', 'H3 capacity', 124, 17, 362),
                 form.number(planning, 'opening_warmup', 'Opening warmup (s)', 0, .1, 10));
+            if (!guided && planning.guidance !== 'Active reference' && planning.opening_warmup > 0) {
+                if (model === 'H3 lip-sync' && planning.opening_warmup * spec.fps[model] >= 3) {
+                    const guide = form.check(form.config, 'guide_opening', 'Guide opening early',
+                        'Ask H3 to establish the pose one third into warmup, up to 1 s. The first part gets one timing cue unless it already has timestamps or a part prompt override. Changing this restarts a saved run at part 1.');
+                    guide.classList.add('ct-opening-option');
+                    extra.append(guide);
+                }
+                const flash = form.check(form.config, 'remove_opening_flash', 'Remove opening flash',
+                    'If the first 1–3 frames still match the input after warmup and then jump, hold the first settled frame over them. Audio and shot times stay fixed. Changing this restarts a saved run at part 1.', true);
+                flash.classList.add('ct-opening-option');
+                extra.append(flash);
+            }
             if (planning.shot_mode === 'Group timed shots') {
                 extra.append(form.number(planning, 'max_group_seconds', 'Max group (s)', .05, .01, 15));
             }
@@ -73,7 +85,7 @@ export function generation(form, page) {
     }
     if (run) {
         for (const input of box.querySelectorAll('input,select,button')) {
-            if (input.closest('.ct-reference-fit')) continue;
+            if (input.closest('.ct-reference-fit, .ct-opening-option')) continue;
             input.disabled = true;
             describe(input, 'This setting comes from the saved run. Select New run and New project to change it.');
         }

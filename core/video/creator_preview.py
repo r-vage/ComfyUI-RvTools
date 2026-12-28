@@ -70,10 +70,8 @@ def review_video(state, pictures, video, audio, width, height, fps, *, footage=F
         row = {"blend_mode": effect["picture"], "blend_duration": effect["seconds"]}
         spans.append(SceneRange(start, VideoTiming(timing.durations[start:end]), row))
     media = video_frame_source(video) if video is not None and any(s is None for s in sources) else None
-    settings = state.get("planning", {})
-    family = settings.get("model", "")
-    variable_size = family == H3_VIDEO or ("H3" in family and settings.get("guidance") == "Active reference")
-    image_fit = "fit" if variable_size else state.get("image_fit", "legacy")
+    family = state.get("planning", {}).get("model")
+    image_fit = "fit" if family == H3_VIDEO else state.get("image_fit", "legacy")
 
     def pixels():
         return _pixels(sources, boundaries, media, width, height, image_fit)

@@ -21,6 +21,8 @@ The left side has five tabs. **Project** sets direction, **Sources** assigns med
 
 The fourth shot returns to the first picture because **Sources → Assignment → Image assignment** uses **Cycle at scene cuts**. For an existing edit, change it to **In order at scene cuts** and click **Assign images**. The last shot now holds **OPEN SEA**. Use **Undo** to compare. [See all five assignment modes](../Workflows.md#assign-images-across-shots).
 
+When you add, move, replace or remove pictures in **Sources → Media**, click **Build timeline** to apply the changes. If you use **Ordered prompts**, build after editing the list and then choose **Shots → Smart LM → Generate prompts**. **Analyze sources** describes the media and skips the list.
+
 [![Sources has Assignment selected. Cycle at scene cuts repeats the first card for the fourth shot.](../images/creator-assignment.webp)](../images/creator-assignment.webp)
 
 ## Keep one prompt open

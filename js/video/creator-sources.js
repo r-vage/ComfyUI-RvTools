@@ -13,6 +13,15 @@ const assignmentTips = {
 };
 const accepted = { image: 'image/*', video: 'video/*,.mkv,.mov', audio: 'audio/*,.wav,.flac,.m4a' };
 
+function editSources(form, kind, edit) {
+    if (kind !== 'image') return form.edit(state => edit(state.config.media));
+    // Staging pictures should leave the current movie and calculated parts intact.
+    form.controller.edit(state => {
+        state.remember();
+        state.editImages(edit);
+    });
+}
+
 async function upload(file, kind, signal) {
     const data = new FormData();
     data.append(kind === 'image' ? 'images' : kind, file, file.name);
@@ -31,23 +40,31 @@ async function addFiles(form, files, kind, existing, shot = null) {
             additions.push(await upload(file, kind, signal));
         }
         if (signal.aborted || !additions.length) return;
-        form.edit(() => {
+        if (shot) {
+            form.edit(() => {
+                const target = form.config.shots.find(s => s.id === shot.id);
+                if (!target) return;
+                const image = { id: uid(), kind, file: additions[0], shot_only: true };
+                form.config.media.push(image);
+                form.config.pending_images?.push(image);
+                target.image = image.id;
+                target.manual_image = true;
+                form.config.automatic = false;
+            });
+            return;
+        }
+        editSources(form, kind, sources => {
             if (existing) {
-                existing.original_file ??= existing.file;
-                existing.file = additions.shift();
-                delete existing.missing;
-                existing.start = existing.end = 0;
+                const item = sources.find(m => m.id === existing.id);
+                if (!item) return;
+                item.original_file ??= item.file;
+                item.file = additions.shift();
+                delete item.missing;
+                item.start = item.end = 0;
             }
-            for (const file of additions) {
-                const id = uid();
-                form.config.media.push({ id, kind, file });
-                if (shot) {
-                    const target = form.config.shots.find(s => s.id === shot.id);
-                    if (target) { target.image = id; form.config.automatic = false; }
-                }
-            }
+            for (const file of additions) sources.push({ id: uid(), kind, file });
         });
-        await form.run('capture');
+        if (kind !== 'image') await form.run('capture');
     } catch (error) {
         if (!signal.aborted) form.status.textContent = error.message;
     }
@@ -120,19 +137,21 @@ function sourceDetails(form, kind, item, file, ref, drawer) {
     const details = el('div', 'ct-stack');
     details.append(el('strong', 'ct-source-name', form.name(item)));
     const controls = el('div', 'ct-line');
-    const move = direction => form.edit(() => {
-        const all = form.config.media, same = all.filter(s => s.kind === kind), target = same[same.indexOf(item) + direction];
-        if (target) {
-            const a = all.indexOf(item), b = all.indexOf(target);
-            [all[a], all[b]] = [target, item];
-        }
+    const move = direction => editSources(form, kind, all => {
+        const a = all.findIndex(s => s.id === item.id);
+        let b = a + direction;
+        while (all[b] && all[b].kind !== kind) b += direction;
+        if (all[b]) [all[a], all[b]] = [all[b], all[a]];
     });
     controls.append(button('←', 'Move this source one place earlier in the row.', () => move(-1), 'Move source left'),
         button('→', 'Move this source one place later in the row.', () => move(1), 'Move source right'),
-        button('Replace', 'Choose a new file for every use of this slot. This resets its trim points.', () => file.click()),
-        button('×', 'Remove this slot and clear its assignments. The file stays on disk.', () => form.edit(state => state.remove(item)), 'Remove source'));
+        button('Replace', kind === 'image' ? 'Choose a new picture for this slot. Build timeline updates its uses.'
+            : 'Choose a new file for every use of this slot. This resets its trim points.', () => file.click()),
+        button('×', 'Remove this slot from Sources. The file stays on disk.',
+            () => editSources(form, kind, sources => form.controller.state.remove(item, sources)), 'Remove source'));
     if (item.binding && item.file) controls.append(button('Reset', 'Remove the local replacement and read the connected source again.', () => {
-        form.edit(() => { delete item.file; }); form.run('capture');
+        editSources(form, kind, all => { delete all.find(s => s.id === item.id).file; });
+        if (kind !== 'image') form.run('capture');
     }));
     if (ref && !item.missing) {
         const preview = el(kind === 'image' ? 'img' : kind, 'ct-source-preview');
@@ -141,10 +160,11 @@ function sourceDetails(form, kind, item, file, ref, drawer) {
     details.append(controls);
     if (kind !== 'image') {
         const trim = el('div', 'ct-line');
+        const refresh = () => form.run(form.config.shots.length && !form.config.pending_images ? 'build' : 'capture');
         trim.append(form.number(item, 'start', 'In (s)', 0), form.number(item, 'end', 'Out (0 = end)', 0),
-            button('Apply trim', 'Rebuild timing using the selected interval. The original source stays intact.', () => form.run('build')),
+            button('Apply trim', 'Use the selected interval. Build timeline applies pending image changes.', refresh),
             button('Reset trim', 'Use the full source again and refresh timing.', () => {
-                form.edit(() => { item.start = item.end = 0; }); form.run('build');
+                form.edit(() => { item.start = item.end = 0; }); refresh();
             }));
         details.append(trim);
     }
@@ -161,11 +181,19 @@ export function assignmentControls(form) {
     const assign = button('Assign images',
         'Replace references on unlocked shots, including manually chosen pictures. Keep cuts, prompts and timing. Undo restores the previous references.',
         () => form.run('assign_images'));
-    assign.disabled = !form.config.shots.some(s => !s.locked) || !form.config.media.some(m => m.kind === 'image');
+    assign.disabled = !form.config.shots.some(s => !s.locked) || !form.controller.state.imageSources.some(m => !m.shot_only);
     controls.append(form.choice(form.config, 'image_assignment', 'Image assignment', modes,
-        'Choose how newly built shots get references. Click Assign images to update existing shots.', modes[0]),
+        'Build timeline follows this order. Assign images also replaces manual references on unlocked shots.', modes[0]),
         assign, el('span', 'ct-hint', assignmentTips[form.config.image_assignment ?? modes[0]]));
     return controls;
+}
+
+export function buildButton(form) {
+    const build = button('Build timeline',
+        'Apply source order, image assignment and ordered prompts. Keep manual references and edited cuts. Use Detect scenes to refresh cuts.',
+        () => form.run('build'));
+    if (form.config.pending_images) build.className = 'ct-primary';
+    return build;
 }
 
 export function sources(form) {
@@ -176,9 +204,15 @@ export function sources(form) {
             form.run('capture');
         }));
     for (const kind of kinds) {
-        const row = el('div', 'ct-source ct-card'), items = form.config.media.filter(m => m.kind === kind);
+        const row = el('div', 'ct-source ct-card');
+        const items = kind === 'image' ? form.controller.state.imageSources : form.config.media.filter(m => m.kind === kind);
         const line = el('div', 'ct-line');
         line.append(el('strong', '', ({image:'Images',video:'Footage',audio:'Recordings'})[kind]), el('span', 'ct-hint', String(items.length)));
+        if (kind === 'image') {
+            line.append(el('span', 'ct-grow'), buildButton(form));
+            if (form.config.pending_images) line.append(button('Discard', 'Restore the images used by the current timeline.',
+                () => form.controller.edit(state => { state.remember(); delete state.config.pending_images; }), 'Discard image changes'));
+        }
         if (kind === 'audio') line.append(form.audioChoice('master', 'Use'));
         const slots = el('div', 'ct-slots'), drawer = el('div', 'ct-source-drawer');
         slots.dataset.kind = kind;

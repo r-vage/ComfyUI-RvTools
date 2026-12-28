@@ -20,6 +20,7 @@ from .minimax_h3_clips import (
 )
 from .minimax_h3_prompts import segment_prompt
 from .minimax_h3_segment_plan import PLAN_KIND, audio_shape, segment_reference_count
+from .reference_fit import fit_reference, opening_thumbnail
 from .video_part_prompts import apply_prompt_edits, source_key
 from .video_resume import (
     PartReplacement,
@@ -223,6 +224,9 @@ def save_checkpoint(root, data, parent=None):
              "images": [], "audio": None, "conditioning_audio": None, "parent_run": parent,
              "caption_audio": None, "caption_start": data.caption_start}
     value["prompt_source_id"] = data.prompt_source_id
+    if ((kind == "clips" or plan.get("kind") == PLAN_KIND)
+            and (plan.get("source_metadata") or {}).get("guidance") == "Active reference"):
+        value["active_reference_fit"] = True
     if data.caption_review:
         value["caption_review"] = data.caption_review
     if data.video_loader is not None:
@@ -292,11 +296,16 @@ def load_checkpoint(run_path):
             raise ValueError("Invalid checkpoint reference image.")
         images.append(torch.from_numpy(array))
     plan = value["plan"]
+    metadata = plan.get("source_metadata") or {}
+    if ((value["kind"] == "clips" or plan.get("kind") == PLAN_KIND) and metadata.get("guidance") == "Active reference"
+            and metadata.get("creator") and not value.get("active_reference_fit")):
+        # Earlier checkpoints stored the hidden keyframe fit even though
+        # Active reference always used the original aspect.
+        metadata["creator"]["image_fit"] = "legacy"
     source_video = None
     if is_guided(plan):
         source_video = GuideMedia(_contained_file(root, value["motion_source"]))
     elif value["kind"] == "clips":
-        metadata = plan.get("source_metadata") or {}
         plan = H3ClipPlan(tuple(H3Clip(**item) for item in plan["clips"]), plan["total_frames"],
                           plan["audio_source"], audios["audio"], plan["report"],
                           soundtrack_only=plan.get("soundtrack_only", False),
@@ -314,6 +323,33 @@ def load_checkpoint(run_path):
             or sum(n for _, n in ranges) != value["total_frames"]):
         raise ValueError("Render checkpoint and saved media metadata disagree.")
     return data
+
+
+def _opening_reference(data):
+    """Only a Creator H3 opening with a discarded prefix can leak a start guide."""
+    plan = data.plan
+    if isinstance(plan, H3ClipPlan):
+        first = plan.clips[0]
+        if not first.crop_start or first.image_index is None:
+            return None
+        metadata, index = plan.source_metadata or {}, first.image_index
+    elif plan.get("kind") == PLAN_KIND:
+        first = plan["tasks"][0]
+        if not first["crop_start_frames"] or not first["has_start_guide"]:
+            return None
+        metadata, index = plan.get("source_metadata") or {}, first["source_image_index"]
+    else:
+        return None
+    creator = metadata.get("creator")
+    if (not creator or not creator.get("remove_opening_flash", True)
+            or metadata.get("guidance") not in ("First frame", "First and last")
+            or any(frame < 6 for frame in metadata.get("scene_boundaries", []))):
+        return None
+    images = flatten_images(data.images)
+    if not 0 <= index < len(images):
+        return None
+    guide = fit_reference(images[index], metadata, data.width, data.height, legacy_crop="disabled")
+    return opening_thumbnail(guide)
 
 
 def prepare_video_loop(storage, restart_part, previous=None, run_path=None, prompt_edits=None, loader_metadata=None,
@@ -382,6 +418,8 @@ def prepare_video_loop(storage, restart_part, previous=None, run_path=None, prom
         from .video_timeline import model_path
 
         data = replace(data, video_loader=workflow_loader(*loader_metadata, model_path(data.plan)))
+    if start == 0 and remaining:
+        storage = replace(storage, opening_reference=_opening_reference(data))
     if storage.mode == "persistent" and (remaining or copy_complete):
         root = (getattr(previous, "run_directory", None) or getattr(previous, "_rvtools_run_directory", None)
                 or create_run_directory(storage))

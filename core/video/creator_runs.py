@@ -98,6 +98,12 @@ def open_run(path):
             controls.update(opening_warmup=data.plan.get("opening_warmup_frames", 0) / data.fps,
                             warmup=data.plan.get("warmup_frames", 0) / data.fps,
                             h3_capacity=data.plan.get("max_render_frames", 362))
+    if isinstance(data.plan, dict) and data.plan.get("conditioning_family") == "ref2va_active_reference":
+        # Older lip-sync runs used the later warmup even for part one. Match
+        # the sampled frames when editing or reusing their completed parts.
+        prefix = data.plan["tasks"][0]["crop_start_frames"]
+        if round(controls.get("opening_warmup", 0) * data.fps) != prefix:
+            controls["opening_warmup"] = prefix / data.fps
     state["run"] = {"revision": revision, "completed": len(manifest["chunks"]), "family": model_path(data.plan),
                     "controls": controls,
                     "width": data.width, "height": data.height}
@@ -149,7 +155,8 @@ def open_run(path):
 def first_change(before, after):
     """First one-based part needing sampling. Visual blends happen after assembly."""
     def global_key(state):
-        return (state.get("image_fit", "legacy"), state["direction"], state["sound"],
+        return (state.get("image_fit", "legacy"), state.get("guide_opening", False), state.get("remove_opening_flash", True),
+                state["direction"], state["sound"],
                 state["resolution"], state["aspect"], state["width"], state["height"])
     if global_key(before) != global_key(after):
         return 1

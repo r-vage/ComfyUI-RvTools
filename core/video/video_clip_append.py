@@ -3,6 +3,7 @@ import os
 import tempfile
 import weakref
 from fractions import Fraction
+from itertools import chain, repeat
 from pathlib import Path
 
 import av
@@ -10,6 +11,7 @@ import folder_paths
 import torch
 from comfy_api.latest import Input, InputImpl, VideoComponents
 
+from .reference_fit import opening_flash_frames
 from .video_helpers import TemporaryVideo
 from .video_run import create_run_directory, save_run
 from .video_timing import VideoTiming, encode_timed_video
@@ -146,8 +148,11 @@ def append_video_clip(images, keep_frames, fps, audio=None, previous=None, sound
         raise ValueError("Clip storage mode must remain unchanged within a run.")
     if previous is not None and float(previous.get_frame_rate()) != float(fps):
         raise ValueError("All clips must have the same FPS.")
+    flash = opening_flash_frames(images, storage) if previous is None and crop_start else 0
     if mode == "memory":
-        retained = images[:keep_frames].detach().to(device="cpu", copy=True).contiguous()
+        retained = images.detach().to(device="cpu", copy=True).contiguous()
+        if flash:
+            retained[:flash].copy_(retained[flash])
         chunk_audio = None
         if audio is not None:
             first = previous.get_frame_count() if previous is not None else 0
@@ -163,7 +168,8 @@ def append_video_clip(images, keep_frames, fps, audio=None, previous=None, sound
     fd, path = tempfile.mkstemp(prefix="RvToolsClip_", suffix=".mov", dir=run or folder_paths.get_temp_directory())
     os.close(fd)
     try:
-        encode_timed_video(iter(images[:keep_frames]), timing, audio, path,
+        frames = chain(repeat(images[flash], flash), images[flash:]) if flash else iter(images)
+        encode_timed_video(frames, timing, audio, path,
                            width=width, height=height, lossless=True, preset="ultrafast")
         video = GeneratedClipVideo(path)
         if not run:

@@ -7,7 +7,9 @@ from .creator_planner import attach_motion_video, integrated_plan, needs_motion_
 from .creator_preprocessing import PREVIEWS, analysis_mask, foreground_video, motion_video
 from .creator_preview import review_video
 from .creator_settings import saved_planning
-from .creator_state import ROLES, VIDEO_DESCRIPTION, build_shots, edges, parse_state, transitions
+from .creator_state import (
+    ROLES, VIDEO_DESCRIPTION, apply_image_sources, assignment_images, build_shots, edges, parse_state, transitions,
+)
 from .creator_writer import LIP_SYNC, writer_request
 from .minimax_h3_prompts import native_sound_direction
 from .video_source_guidance import GUIDED_MODELS, H3_VIDEO, guide_settings
@@ -37,6 +39,7 @@ def _review_key(state, tracks, family, width, height):
         [(m["id"], m.get("resolved"), m.get("missing", False)) for m in state["media"]],
         [keys[id(tracks[role])] for role in ROLES],
         state["audio"]["conditioning_audio"], state.get("image_fit", "legacy"),
+        state.get("guide_opening", False), state.get("remove_opening_flash", True),
         [(s["id"], float(s["duration"]), s.get("image"), s["prompt"]) for s in state["shots"]],
     ]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
@@ -73,16 +76,43 @@ def prepare(configuration, pipe=None):
         raise ValueError("Select Resume saved run and connect run_path from Load Video Run.")
     elif state.get("run"):
         raise ValueError("Reconnect the saved run or choose New project before rendering.")
-    elif pipe.get("timeline_state") and not state["shots"] and not state["media"]:
+    elif (pipe.get("timeline_state") and not state["shots"] and not state["media"]
+          and "pending_images" not in state and action != "capture"):
         planning = state["planning"]
         state = _loaded_edit(pipe["timeline_state"], state)
         state["planning"] = planning
     family = state["planning"]["model"]
     state["video"]["motion"] = family in GUIDED_MODELS
+    previous_images = assignment_images(state)
+    updating_images = "pending_images" in state
+    if updating_images:
+        # Detect scenes builds the first edit. On an existing edit it only refreshes cuts.
+        if action in ("build", "assign_images") or (action == "detect" and not state["shots"]):
+            apply_image_sources(state)
+        elif action != "capture" and (not state["shots"] or action in ("", "continue", "parts")):
+            warnings.append("Use Build timeline to apply the pending images first.")
+            action = "capture"
+    pictures, video, length, tracks, files, owners = resolve_media(state, pipe, bindings, True)
+    width, height = dimensions(state, pipe, baseline)
+    fps = timeline_fps(family)
+    ui = {"state": state, "files": files, "request": token, "action": action, "warnings": warnings, "fps": fps,
+          "width": width, "height": height, "targets": [], "input_size": [pipe.get("width"), pipe.get("height")],
+          "video_duration": float(length or 0)}
+    if baseline:
+        ui["saved_parts"] = baseline["parts"]
+    audio = tracks["soundtrack"]
+    if audio is not None:
+        ui["peaks"] = [float(x.abs().max()) for x in audio["waveform"].chunk(768, dim=-1)]
+        ui["soundtrack_duration"] = float(audio_length(audio))
+    missing = [row for row in state["media"] if row.get("missing")]
+    if missing:
+        warnings.append(f"{len(missing)} missing original source(s). Replace or remove unavailable slots.")
+    if action == "capture":
+        # Source metadata and thumbnails are useful before the first shot exists.
+        return {"creator_previews": owners}, ui
     for name, key in (("direction", "global_prompt"), ("sound", "sound_description")):
         if key in pipe and not state.get("run") and not state.get(f"edited_{name}"):
             state[name] = pipe[key]
-    pictures, video, length, tracks, files, owners = resolve_media(state, pipe, bindings, True)
     saved_guide = state.get("run", {}).get("source_guidance", {}).get("prepared_guide")
     videos = [m for m in state["media"] if m["kind"] == "video"]
     analyze_video = action in ("analyze", "changed", "inspect") and state["video"]["describe"]
@@ -93,14 +123,16 @@ def prepare(configuration, pipe=None):
             length = video_frame_source(video).timing.duration
     if not state["shots"] and length and state["mode"] == "manual" and not state.get("explicit_mode"):
         state["mode"] = "video"
-    build_shots(state, pipe, list(pictures), video, length, audio_length(tracks["timing_audio"]), action,
-                activity_audio=tracks["activity_audio"])
+    build_shots(state, pipe, previous_images, video, length, audio_length(tracks["timing_audio"]), action,
+                activity_audio=tracks["activity_audio"], updating_images=updating_images)
     shots = state["shots"]
+    if not shots:
+        ui["action"] = "capture"
+        return {"creator_previews": owners}, ui
     times = edges(shots)
     total = times[-1]
     if not 0 < total <= 86400:
         raise ValueError("The timeline must span a positive duration up to 24 hours.")
-    width, height = dimensions(state, pipe, baseline)
     for name in ROLES:
         span = audio_length(tracks[name])
         if span and abs(total - span) > 0.001:
@@ -126,12 +158,8 @@ def prepare(configuration, pipe=None):
         if analysis:
             payload.append(analysis)
         row["source_key"] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-    missing = [row for row in state["media"] if row.get("missing")]
-    if missing:
-        warnings.append(f"{len(missing)} missing original source(s). Replace or remove unavailable slots.")
     source_state = {**state, "media": videos} if saved_guide else state
     writer = writer_request(source_state, action, selected, pictures, video, family)
-    fps = timeline_fps(family)
     if baseline:
         from .creator_runs import first_change
 
@@ -139,23 +167,13 @@ def prepare(configuration, pipe=None):
         state["run"]["restart"] = changed
         if changed:
             warnings.append(f"Regenerate from part {changed}. Earlier compatible parts can be retained.")
-    ui = {"state": state, "files": files, "request": token, "action": action, "warnings": warnings, "fps": fps,
-          "width": width, "height": height, "targets": writer.ids if writer else [],
-          "input_size": [pipe.get("width"), pipe.get("height")],
-          "video_duration": float(length or 0)}
+    ui.update(targets=writer.ids if writer else [], video_duration=float(length or 0))
     if state["stop"] and (preview or action == "continue"):
         ui["review_key"] = _review_key(state, tracks, family, width, height)
         # A regular requeue is conditional. The explicit Continue button has no key.
         if action == "continue" and reviewed is not None and reviewed != ui["review_key"]:
             action = ui["action"] = "preview"
             preview = True
-    if baseline:
-        # New part boundaries can span different shots. Keep original prompts on their saved ranges.
-        ui["saved_parts"] = baseline["parts"]
-    audio = tracks["soundtrack"]
-    if audio is not None:
-        ui["peaks"] = [float(x.abs().max()) for x in audio["waveform"].chunk(768, dim=-1)]
-        ui["soundtrack_duration"] = float(audio_length(audio))
     # Keep raw selected tracks until the planner projects the last partial frame.
     result = {**pipe, **tracks, "timeline_state": state, "images": list(pictures.values()), "picture_ids": list(pictures),
               "reference_video": video, "global_prompt": state["direction"], "sound_description": state["sound"],

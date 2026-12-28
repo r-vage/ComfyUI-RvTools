@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from ..runtime.node_debug import DebugProgress, debug_event
+from .reference_fit import opening_flash_frames
 
 _LOG_PREFIX = "FrameTimeline"
 TIMELINE_TYPE = "RVTOOLS_FRAME_TIMELINE"
@@ -183,10 +184,14 @@ def append_frames(images, fps, previous=None, *, directory=None, storage=None, g
     mode = storage.mode if storage is not None else "temporary"
     if previous is not None and previous.storage != mode:
         raise ValueError("Timeline storage mode must remain unchanged within a run.")
+    flash = opening_flash_frames(images, storage) if previous is None else 0
     if mode == "memory":
         # Copy the retained range only; never keep the full decoded warmup or a
         # GPU allocation alive through a view of the cropped scene.
-        chunk = MemoryFrameChunk(images.detach().to(device="cpu", copy=True).contiguous(), 0, shape[0], generation_seed)
+        retained = images.detach().to(device="cpu", copy=True).contiguous()
+        if flash:
+            retained[:flash].copy_(retained[flash])
+        chunk = MemoryFrameChunk(retained, 0, shape[0], generation_seed)
         return FrameTimeline((previous.chunks if previous else ()) + (chunk,), *shape[1:], dtype, float(fps), mode)
     if mode not in ("temporary", "persistent"):
         raise ValueError("Unknown frame storage mode.")
@@ -231,7 +236,7 @@ def append_frames(images, fps, previous=None, *, directory=None, storage=None, g
             )
             for index, frame in enumerate(images, 1):
                 check_interrupted()
-                pixels = frame.detach().cpu().contiguous()
+                pixels = (images[flash] if index <= flash else frame).detach().cpu().contiguous()
                 if dtype == "bfloat16":
                     pixels = pixels.view(torch.uint16)
                 pixels.numpy().tofile(stream)

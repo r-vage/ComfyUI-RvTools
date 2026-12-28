@@ -5,7 +5,7 @@ import math
 import os
 import shutil
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -56,6 +56,8 @@ class VideoStorage:
     directory: str = "video_runs"
     run_mode: str = "New run"
     run_directory: str | None = None
+    # Loop-local thumbnail for the first append only. Never written to the run.
+    opening_reference: torch.Tensor | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         object.__setattr__(self, "run_mode", normalize_run_mode(self.run_mode))

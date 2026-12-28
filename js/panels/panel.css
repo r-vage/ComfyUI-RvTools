@@ -160,12 +160,13 @@
 .rv-task-chain { display: flex; flex-direction: column; gap: 4px; }
 .rv-task-preview { display: flex; flex-direction: column; gap: 6px; }
 .rv-task-preview textarea { margin-block: 7px; }
-/* The modal also uses .rv-panel for its controls. Keep its surface and
-   geometry independent of inline panel styles and the host's margin reset. */
-dialog.rv-task-picker, dialog.rv-result-review {
+/* Restore viewport centering for panel dialogs after the host's margin reset. */
+dialog.rv-panel {
     position: fixed;
     inset: 0;
     margin: auto;
+}
+dialog.rv-task-picker, dialog.rv-result-review {
     width: min(1180px, calc(100vw - 32px));
     height: min(780px, calc(100vh - 32px));
     min-width: min(680px, calc(100vw - 32px));
@@ -278,6 +279,19 @@ dialog.rv-lora-picker { width: min(660px, calc(100vw - 32px)); min-width: min(34
     --rv-dialog-shadow: 0 12px 60px #0009;
     --rv-backdrop: #0008;
     --rv-color-scheme: dark;
+}
+/* Nodes 2.0 applies a drop shadow to the entire node, including live canvases.
+   Paint the shadow from the frame alone so panning can reuse it. */
+.lg-node.drop-shadow-lg[data-node-type$=" [RvTools]"] {
+    --tw-drop-shadow: initial;
+}
+.lg-node.drop-shadow-lg[data-node-type$=" [RvTools]"]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: var(--node-radius);
+    box-shadow: 0 9px 14px var(--shadow-color);
 }
 .rv-panel, .rv-panel-menu, .rv-prompt-dialog, .rv-image-picker { color-scheme: var(--rv-color-scheme); }
 .rv-panel { box-sizing: border-box; padding: 8px; width: 100%; min-width: 0; overflow: hidden; color: var(--rv-text); background: transparent; font: 12px/1.4 Arial, sans-serif; user-select: text; }

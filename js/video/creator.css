@@ -178,6 +178,14 @@
 .rv-creator .ct-clip { line-height:1.4; padding-block:5px; background:var(--rv-bar-hover); font-size:13px; color:var(--rv-text); }
 .rv-creator .ct-cell img { height:100%; object-fit:contain; display:inline-block; }
 .rv-creator .ct-clip img { float:left; margin-left:6px; max-width:44%; border-radius:4px; }
+/* Size the video frame inside each view before fitting the original reference. */
+.rv-creator .ct-framed :is(.ct-screen,.ct-clip,[data-track=refs] .ct-cell) { container-type:size; }
+.rv-creator .ct-framed .ct-screen > img { margin:auto; }
+.rv-creator .ct-framed [data-track=refs] .ct-cell img { max-width:calc(100% - 6px); vertical-align:top; }
+.rv-creator .ct-framed :is(.ct-screen,.ct-cell) > img {
+    width:min(100cqw, 100cqh * var(--ct-frame-ratio)); height:auto; aspect-ratio:var(--ct-frame-ratio);
+    object-fit:var(--ct-reference-fit); object-position:center; background:#000;
+}
 .rv-creator .ct-clip small { display:block; font-size:11px; }
 .rv-creator .ct-dot { color:var(--rv-warning); }
 @container (max-width:128px) { .rv-creator .ct-clip img { display:none; } }
