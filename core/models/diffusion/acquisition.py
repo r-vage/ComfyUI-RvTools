@@ -14,6 +14,8 @@ import socket
 import stat
 import threading
 import time
+from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any, TypedDict
 from urllib.parse import parse_qs, quote, urljoin, urlparse
@@ -22,6 +24,7 @@ import requests  # type: ignore
 
 from ... import USER_AGENT
 from ...runtime.logger import log
+from ...storage.json_store import JsonStoreError, locked_path, read_json_object
 from .integrity import invalidate_cache_entry
 from .lifecycle import maintenance_if_idle
 
@@ -1064,14 +1067,17 @@ def resolve_file_for_download(
     }
 
 
+def _origin(url: str) -> tuple[str, str | None, int]:
+    parsed = urlparse(url)
+    port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
+    return parsed.scheme, parsed.hostname, port
+
+
 def _open_download(url: str, headers: dict[str, str]):
     current = url
-    credential_host = urlparse(url).hostname
+    request_headers = dict(headers)
     for _redirect in range(MAX_REDIRECTS + 1):
         _validate_public_url(current)
-        request_headers = dict(headers)
-        if urlparse(current).hostname != credential_host:
-            request_headers.pop("Authorization", None)
         response = requests.get(
             current,
             headers=request_headers,
@@ -1085,7 +1091,13 @@ def _open_download(url: str, headers: dict[str, str]):
         response.close()
         if not location:
             raise ValueError("Download redirect omitted Location")
-        current = urljoin(current, location)
+        next_url = urljoin(current, location)
+        origin, next_origin = _origin(current), _origin(next_url)
+        if origin[0] == "https" and next_origin[0] != "https":
+            raise ValueError("Insecure download redirect")
+        if next_origin != origin:
+            request_headers = {k: v for k, v in request_headers.items() if k.casefold() != "authorization"}
+        current = next_url
     raise ValueError("Download exceeded the redirect limit")
 
 
@@ -1117,13 +1129,13 @@ def _provider_digest_file(path: Path, progress_cb=None, *, algorithm: str) -> st
     return _digest_file(path, progress_cb=progress_cb, algorithm=algorithm)
 
 
-def _open_staging_file(path: Path, *, append: bool, expected_size: int):
+def _open_staging_file(path: Path, expected_stamp: tuple[int, ...] | None):
     if path.is_symlink():
         raise ValueError("Symlinked download staging files are forbidden")
     if path.exists() and not path.is_file():
         raise ValueError("Download staging path must be a regular file")
-    flags = os.O_WRONLY | os.O_CREAT
-    flags |= os.O_APPEND if append else os.O_TRUNC
+    # Never truncate a file that arrived while the provider was responding.
+    flags = os.O_WRONLY | (os.O_APPEND if expected_stamp is not None else os.O_CREAT | os.O_EXCL)
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     descriptor = os.open(path, flags, 0o600)
@@ -1131,9 +1143,9 @@ def _open_staging_file(path: Path, *, append: bool, expected_size: int):
         file_stat = os.fstat(descriptor)
         if not stat.S_ISREG(file_stat.st_mode):
             raise ValueError("Download staging path must be a regular file")
-        if append and file_stat.st_size != expected_size:
+        if expected_stamp is not None and _stamp(file_stat) != expected_stamp:
             raise OSError("Download staging file changed before resume")
-        return os.fdopen(descriptor, "ab" if append else "wb")
+        return os.fdopen(descriptor, "ab")
     except Exception:
         os.close(descriptor)
         raise
@@ -1152,11 +1164,15 @@ def _fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
+def _stamp(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def _regular_file_stamp(path: Path) -> tuple[int, ...]:
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode):
         raise ValueError("Download path must be a non-symlink regular file")
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    return _stamp(info)
 
 
 def _is_busy_file_error(error: OSError) -> bool:
@@ -1201,6 +1217,64 @@ def _notify_phase(
         log.debug(log_prefix, "Download phase callback failed")
 
 
+def has_staging_files(destination: Path) -> bool:
+    return any(os.path.lexists(f"{destination}{suffix}") for suffix in (".part", ".part.json"))
+
+
+def partial_belongs_to(destination: Path, owner: str | None) -> bool:
+    """Unmarked legacy partials cannot be claimed by an unrelated queue job."""
+    marker = Path(f"{destination}.part.json")
+    if marker.is_symlink() or not marker.is_file():
+        return owner is None and not os.path.lexists(marker)
+    try:
+        return owner is not None and read_json_object(marker).get("owner") == owner
+    except (OSError, JsonStoreError):
+        return False
+
+
+@contextmanager
+def staging_reservation(destination: Path, *, create=False):
+    """Keep cooperating hosts on the same lock even when staging is promoted."""
+    identity = _claim_download_destination(destination)
+    try:
+        if destination.is_symlink() or destination.parent.is_symlink():
+            raise ValueError("Symlinked download destinations are forbidden")
+        if create:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.parent.is_dir():
+            with locked_path(f"{destination}.part"):
+                yield
+        else:
+            yield
+    finally:
+        _release_download_destination(identity)
+
+
+def _claim_marker(destination: Path, owner: str) -> None:
+    marker = Path(f"{destination}.part.json")
+    descriptor = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        json.dump({"owner": owner}, file)
+        file.flush()
+        os.fsync(file.fileno())
+    _fsync_directory(destination.parent)
+
+
+def legacy_partial_token(destination: Path, owner: str) -> str | None:
+    staging = Path(f"{destination}.part")
+    if os.path.lexists(f"{staging}.json") or staging.is_symlink() or not staging.is_file():
+        return None
+    snapshot = (owner, str(destination), _regular_file_stamp(staging))
+    return hashlib.sha256(repr(snapshot).encode()).hexdigest()
+
+
+def recover_legacy_partial(destination: Path, owner: str, token: str) -> None:
+    with staging_reservation(destination):
+        if not token or legacy_partial_token(destination, owner) != token:
+            raise ValueError("Partial file changed. Review the current file before recovering it.")
+        _claim_marker(destination, owner)
+
+
 def _download_file_locked(
     *,
     url: str,
@@ -1217,6 +1291,8 @@ def _download_file_locked(
     retry_busy_promotion: bool = False,
     allow_replace_existing: bool = False,
     keep_partial_on_cancel: bool = False,
+    partial_owner: str | None = None,
+    validate_promotion: Callable[[], None] | None = None,
     provider_name: str = "CivitAI",
 ) -> bool:
     def report_phase(phase: str, downloaded: int = 0, total: int = 0) -> None:
@@ -1253,7 +1329,12 @@ def _download_file_locked(
     )
     digest_algorithm = "sha256" if valid_sha256 else "git-sha1"
 
-    def finish_staging(size: int) -> bool:
+    def check_owner() -> None:
+        if not partial_belongs_to(destination, partial_owner):
+            raise ValueError("Another download owns this partial file. Choose Rename or a different filename.")
+
+    def finish_staging(size: int, *, probe: bool = False) -> bool | None:
+        check_owner()
         report_phase("hashing", 0, size)
         verified_stamp = _regular_file_stamp(staging)
         actual = _provider_digest_file(
@@ -1261,15 +1342,22 @@ def _download_file_locked(
             progress_cb=lambda processed, total: report_phase("hashing", processed, total),
             algorithm=digest_algorithm,
         )
+        check_owner()
         if _regular_file_stamp(staging) != verified_stamp:
             raise ValueError("Staged download changed during verification")
         if not hmac.compare_digest(actual, expected):
+            if probe:
+                # Provider sizes can be approximate. Continue with a range request.
+                return None
             staging.unlink(missing_ok=True)
             report_phase("failed", size, size)
             log.error(provider_name, f"Downloaded bytes did not match the {provider_name} provider digest")
             return False
 
         def promote() -> None:
+            if validate_promotion is not None:
+                validate_promotion()
+            check_owner()
             if _regular_file_stamp(staging) != verified_stamp:
                 raise ValueError("Staged download changed after verification")
             _promote_verified_staging(
@@ -1292,6 +1380,7 @@ def _download_file_locked(
             report_phase("locking", size, size)
             while True:
                 try:
+                    report_phase("promoting", size, size)
                     promote()
                 except OSError as error:
                     if not _is_busy_file_error(error):
@@ -1299,7 +1388,6 @@ def _download_file_locked(
                     time.sleep(1)
                 else:
                     break
-            report_phase("promoting", size, size)
         else:
             report_phase("promoting", size, size)
             promote()
@@ -1310,6 +1398,9 @@ def _download_file_locked(
     if staging.is_symlink() or (staging.exists() and not staging.is_file()):
         log.error(provider_name, "Download staging path must be a non-symlink regular file")
         return False
+    if has_staging_files(destination):
+        check_owner()
+    initial = _regular_file_stamp(staging) if staging.exists() else None
 
     if destination.exists():
         if not destination.is_file():
@@ -1332,9 +1423,19 @@ def _download_file_locked(
                 raise
         else:
             if hmac.compare_digest(existing_digest, expected):
+                if partial_owner and staging.exists():
+                    raise ValueError("The destination already matches. Delete the retained partial before retrying.")
                 return True
 
-    partial_size = staging.stat().st_size if staging.is_file() and not staging.is_symlink() else 0
+    partial_size = initial[2] if initial is not None else 0
+    if partial_size > max_bytes:
+        raise ValueError("Download exceeds the configured size limit")
+    # A busy loader can defer promotion. Provider sizes may be approximate
+    # or missing, so use the digest before requesting a range at EOF.
+    if partial_size and partial_owner:
+        complete = finish_staging(partial_size, probe=True)
+        if complete is not None:
+            return complete
     headers = _auth_headers(api_key)
     headers["Accept"] = "application/octet-stream"
     if partial_size:
@@ -1390,14 +1491,13 @@ def _download_file_locked(
                 raise OSError("Insufficient disk space for verified download")
 
             downloaded = partial_size
+            if partial_owner and initial is None and not has_staging_files(destination):
+                _claim_marker(destination, partial_owner)
             transfer = _activate_transfer(download_id, response)
             report_phase("transferring", downloaded, predicted_total or 0)
             try:
-                with _open_staging_file(
-                    staging,
-                    append=bool(partial_size),
-                    expected_size=partial_size,
-                ) as staging_file:
+                check_owner()
+                with _open_staging_file(staging, initial) as staging_file:
                     for chunk in response.iter_content(chunk_size=8 * 1024 * 1024):
                         if transfer is not None and transfer.cancel_requested.is_set():
                             raise DownloadCancelled("Download transfer was cancelled")
@@ -1426,7 +1526,7 @@ def _download_file_locked(
         return finish_staging(downloaded)
     except DownloadCancelled:
         _deactivate_transfer(download_id, transfer)
-        if not keep_partial_on_cancel:
+        if not keep_partial_on_cancel and partial_belongs_to(destination, partial_owner):
             staging.unlink(missing_ok=True)
         _fsync_directory(destination.parent)
         report_phase("aborted")
@@ -1437,14 +1537,16 @@ def _download_file_locked(
     except (OSError, requests.RequestException, ValueError) as error:
         _deactivate_transfer(download_id, transfer)
         if transfer is not None and transfer.cancel_requested.is_set():
-            if not keep_partial_on_cancel:
+            if not keep_partial_on_cancel and partial_belongs_to(destination, partial_owner):
                 staging.unlink(missing_ok=True)
             _fsync_directory(destination.parent)
             report_phase("aborted")
             log.msg(provider_name, f"Download {download_id or ''} cancelled during transfer")
             raise DownloadCancelled("Download transfer was cancelled") from error
         report_phase("failed")
-        log.error(provider_name, f"Download failed: {type(error).__name__}: {error}")
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        detail = f" (HTTP {status})" if isinstance(status, int) else ""
+        log.error(provider_name, f"Download failed: {type(error).__name__}{detail}")
         return False
 
 
@@ -1464,48 +1566,54 @@ def download_file(
     retry_busy_promotion: bool = False,
     allow_replace_existing: bool = False,
     keep_partial_on_cancel: bool = False,
+    partial_owner: str | None = None,
+    validate_promotion: Callable[[], None] | None = None,
     provider_name: str = "CivitAI",
 ) -> bool:
     destination = Path(destination)
-    destination_identity = _claim_download_destination(destination)
-    try:
-        return _download_file_locked(
-            url=url,
-            destination=destination,
-            api_key=api_key,
-            expected_sha256=expected_sha256,
-            expected_git_blob=expected_git_blob,
-            expected_size=expected_size,
-            progress_cb=progress_cb,
-            phase_cb=phase_cb,
-            download_id=download_id,
-            max_bytes=max_bytes,
-            require_idle_promotion=require_idle_promotion,
-            retry_busy_promotion=retry_busy_promotion,
-            allow_replace_existing=allow_replace_existing,
-            keep_partial_on_cancel=keep_partial_on_cancel,
-            provider_name=provider_name,
-        )
-    finally:
-        _release_download_destination(destination_identity)
+    with staging_reservation(destination, create=True):
+        try:
+            return _download_file_locked(
+                url=url,
+                destination=destination,
+                api_key=api_key,
+                expected_sha256=expected_sha256,
+                expected_git_blob=expected_git_blob,
+                expected_size=expected_size,
+                progress_cb=progress_cb,
+                phase_cb=phase_cb,
+                download_id=download_id,
+                max_bytes=max_bytes,
+                require_idle_promotion=require_idle_promotion,
+                retry_busy_promotion=retry_busy_promotion,
+                allow_replace_existing=allow_replace_existing,
+                keep_partial_on_cancel=keep_partial_on_cancel,
+                partial_owner=partial_owner,
+                validate_promotion=validate_promotion,
+                provider_name=provider_name,
+            )
+        finally:
+            if partial_owner and not Path(f"{destination}.part").exists() and partial_belongs_to(destination, partial_owner):
+                Path(f"{destination}.part.json").unlink(missing_ok=True)
 
 
-def discard_partial_download(destination: Path) -> int:
+def discard_partial_download(destination: Path, *, partial_owner: str | None = None) -> int:
     destination = Path(destination)
-    destination_identity = _claim_download_destination(destination)
-    try:
-        if destination.is_symlink() or destination.parent.is_symlink():
-            raise ValueError("Symlinked download destinations are forbidden")
+    with staging_reservation(destination):
         staging = Path(f"{destination}.part")
         if staging.is_symlink():
             raise ValueError("Symlinked download staging files are forbidden")
-        if not staging.exists():
+        if not has_staging_files(destination):
             return 0
-        if not staging.is_file():
-            raise ValueError("Download staging path must be a regular file")
-        removed_bytes = staging.stat().st_size
-        staging.unlink()
+        if not partial_belongs_to(destination, partial_owner):
+            raise FileExistsError("Another download owns this partial file")
+        removed_bytes = 0
+        if staging.exists():
+            if not staging.is_file():
+                raise ValueError("Download staging path must be a regular file")
+            removed_bytes = staging.stat().st_size
+            staging.unlink()
+        if partial_owner:
+            Path(f"{staging}.json").unlink(missing_ok=True)
         _fsync_directory(destination.parent)
         return removed_bytes
-    finally:
-        _release_download_destination(destination_identity)

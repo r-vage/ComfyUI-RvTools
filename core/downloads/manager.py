@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import re
 import threading
 import time
@@ -27,15 +28,24 @@ from ..config.config_store import get_config_value
 from ..security.credentials import resolve_auth_token
 from ..storage.json_store import JsonStoreError, read_json_object, write_json_object
 from ..runtime.logger import log
-from ..models.diffusion.acquisition import discard_partial_download
+from ..models.diffusion.acquisition import (
+    MAX_FILENAME_BYTES,
+    discard_partial_download,
+    has_staging_files,
+    legacy_partial_token,
+    partial_belongs_to,
+    recover_legacy_partial,
+)
 from ..models.diffusion.endpoints import prepare_download_destination
 from ..models.diffusion.integrity import sha256_for, write_expected
-from ..models.diffusion.validation import resolve_clip_file, resolve_model_file
-from .providers import extension_compatible, resolve_destination_root
+from ..models.diffusion.validation import GGUF_EXTENSIONS, resolve_clip_file, resolve_model_file
+from .providers import extension_compatible, resolve_destination_root, root_identity
 
 _LOG_PREFIX = "DownloadManager"
 _QUEUE_SCHEMA_VERSION = 1
 _BUNDLE_SCHEMA_VERSION = 1
+MAX_QUEUE_BATCH = 128
+MAX_BUNDLE_BYTES = 1024 * 1024
 _SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _GIT_OID_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 _ACTIVE_STATES = {"preparing", "transferring", "hashing", "verifying", "locking", "promoting"}
@@ -87,13 +97,15 @@ def _safe_error(error: BaseException) -> str:
         return "Transfer cancelled"
     if isinstance(error, FileExistsError):
         return "Destination already exists"
+    if isinstance(error, BlockingIOError):
+        return "Destination busy. Retry when model loading and the prompt queue are idle."
     if isinstance(error, PermissionError):
         return "Destination permission denied"
     if isinstance(error, OSError):
         return "Local storage operation failed"
     if isinstance(error, (TypeError, ValueError)):
         message = str(error)
-        if len(message) <= 180 and not any(marker in message for marker in ("/tmp/", "\\", "Bearer ")):
+        if len(message) <= 180 and not any(marker in message for marker in ("/tmp/", "\\", "Bearer ", "://")):
             return message
     return f"{type(error).__name__}: operation failed"
 
@@ -113,7 +125,7 @@ def _without_sensitive_keys(value: Any) -> Any:
 def _safe_relative_path(subfolder: str, filename: str) -> str:
     if not isinstance(subfolder, str) or not isinstance(filename, str):
         raise TypeError("Destination path fields must be strings")
-    if not filename or len(filename.encode("utf-8")) > 240 or "\x00" in filename:
+    if not filename or len(filename.encode("utf-8")) > MAX_FILENAME_BYTES or "\x00" in filename:
         raise ValueError("Invalid local filename")
     if "/" in filename or "\\" in filename or filename in {".", ".."}:
         raise ValueError("Local filename must be a basename")
@@ -224,6 +236,28 @@ def _git_blob_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _registered_root(job: dict[str, Any]) -> Path:
+    destination = job["destination"]
+    root, _ = resolve_destination_root(destination["category"], destination["root_id"], for_download=False)
+    if job.get("root_identity") != root_identity(root):
+        raise ValueError("Destination folder changed or is unconfirmed. Review and confirm the folder before starting.")
+    return root
+
+
+def _check_format(job: dict[str, Any]) -> None:
+    destination = job["destination"]
+    extension = Path(destination["filename"]).suffix.casefold()
+    identity = job["provider_identity"]
+    remote = identity["filename"] if identity["provider"] == "civitai" else identity["path"]
+    if extension != Path(remote).suffix.casefold() or not extension_compatible(extension, destination["category"]):
+        raise ValueError("File format is no longer permitted for this destination")
+
+
+def _partial_owner(job: dict[str, Any]) -> str:
+    identity = [job["uuid"], job["provider_identity"], job["expected_digest"]]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+
 def _restore_job(item: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(item, dict) or not isinstance(item.get("uuid"), str) or not item["uuid"].strip():
         raise ValueError("Invalid job ID")
@@ -261,6 +295,10 @@ def _restore_job(item: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Invalid job progress")
     if isinstance(job.get("size"), bool) or job.get("size") != identity.get("size"):
         raise ValueError("Invalid job size")
+    # Only queues predating folder bindings could have left a transfer
+    # without a marker. Confirming a folder alone never grants ownership.
+    if "root_identity" not in job and (job.get("started_at") or progress.get("bytes", 0) > 0):
+        job["legacy_transfer"] = True
     if state in _ACTIVE_STATES:
         job.update(state="queued", resume_pending=True, interrupted_at=_utc_now(), error=None)
     return job
@@ -368,6 +406,11 @@ class DownloadQueueManager:
         if result.get("state") in {"failed", "cancelled"}:
             try:
                 has_partial, partial_bytes = self._partial_status(result)
+                if not has_partial and result.get("legacy_transfer"):
+                    target, _ = self._destination(result)
+                    if token := legacy_partial_token(target, _partial_owner(result)):
+                        partial_bytes = Path(f"{target}.part").stat().st_size
+                        result["legacy_partial"] = token
             except (KeyError, OSError, TypeError, ValueError):
                 has_partial, partial_bytes = False, 0
             result["has_partial"] = has_partial
@@ -399,7 +442,10 @@ class DownloadQueueManager:
         destination = job["destination"]
         if destination["category"] not in categories[role]:
             raise ValueError("The downloaded file is not in the caller's model category")
-        root, _index = resolve_destination_root(destination["category"], destination["root_id"], for_download=False)
+        if role == "diffusion_models_gguf" and Path(destination["filename"]).suffix.casefold() not in GGUF_EXTENSIONS:
+            raise ValueError("The GGUF loader requires a .gguf file")
+        _check_format(job)
+        root = _registered_root(job)
         _root, target, name = prepare_download_destination(
             root,
             requested_filename=destination["relative_path"],
@@ -456,9 +502,7 @@ class DownloadQueueManager:
     def _record_source(self, job: dict[str, Any], target: Path, relative_path: str, sha256: str) -> None:
         identity = _clean_provider_identity(job["provider_identity"])
         source = _loader_source(identity, job.get("air"))
-        if source is None:
-            return
-        write_expected(
+        if not write_expected(
             target,
             source=source,
             sha256=sha256,
@@ -466,7 +510,9 @@ class DownloadQueueManager:
             reference_type=identity["provider"],
             folder_role=job["destination"]["category"],
             relative_path=relative_path,
-        )
+            replace_artifact=True,
+        ):
+            raise OSError("Could not save verified provider metadata")
 
     def enqueue(
         self,
@@ -486,6 +532,9 @@ class DownloadQueueManager:
         if row.get("category_ambiguous") and assignment.get("confirm_ambiguous") is not True:
             raise ValueError("Ambiguous destination category requires confirmation")
         root, root_index = resolve_destination_root(category, root_id, for_download=False)
+        binding = root_identity(root)
+        if assignment.get("root_identity", binding) != binding:
+            raise ValueError("Destination folder changed. Reopen Download Manager to review the registered folders.")
         remote_path = row.get("remote_path")
         if not isinstance(remote_path, str):
             raise TypeError("Remote filename is invalid")
@@ -528,6 +577,7 @@ class DownloadQueueManager:
             "format": row.get("format"),
             "precision": row.get("precision"),
             "air": row.get("air"),
+            "root_identity": binding,
             "destination": {
                 "category": category,
                 "root_id": f"{category}:{root_index}",
@@ -622,6 +672,47 @@ class DownloadQueueManager:
     def start_jobs(self, job_ids: list[str]) -> list[dict[str, Any]]:
         return self._queue_jobs(job_ids, retry=False)
 
+    def confirm_folder(self, job_uuid: str, identity: str) -> None:
+        """Acknowledge the exact folder shown by the dialog without starting a transfer."""
+        with self._lock:
+            job = self._job_locked(job_uuid)
+            completed = job["state"] == "completed" and job.get("provider_verified") is True
+            if not completed and job["state"] not in _STARTABLE_STATES:
+                raise ValueError("Only inactive jobs with a verifiable destination can confirm a folder")
+            confirmed = {**job, "root_identity": identity, "updated_at": _utc_now(), "error": None}
+        if completed:
+            # Older verified jobs lack a folder identity. Recheck the actual
+            # file without trusting sidecars or holding the queue lock during I/O.
+            _check_format(confirmed)
+            target, _ = self._destination(confirmed)
+            if not target.is_file() or job.get("verified_file") != _file_stamp(target):
+                raise ValueError("The downloaded file changed since verification")
+            local = sha256_for(target, use_sidecar=False, write_sidecar=False)
+            expected = _expected_digest(job["provider_identity"])
+            digest = local if expected["algorithm"] == "sha256" else _git_blob_digest(target)
+            if not local or local != job.get("local_sha256") or digest != expected["value"]:
+                raise ValueError("The file does not match the verified download")
+        with self._lock:
+            if self._job_locked(job_uuid) is not job:
+                raise ValueError("The download changed during folder confirmation")
+            current, _ = self._destination(confirmed)
+            if completed and (current != target or job["verified_file"] != _file_stamp(current)):
+                raise ValueError("The file changed during folder confirmation")
+            self._commit_locked(confirmed)
+        self._emit(confirmed)
+
+    def recover_partial(self, job_uuid: str, token: str) -> None:
+        """Bind only the unmarked bytes the user reviewed in the confirmed folder."""
+        with self._lock:
+            job = self._job_locked(job_uuid)
+            if not job.get("legacy_transfer") or job["state"] not in {"failed", "cancelled"}:
+                raise ValueError("Only interrupted legacy downloads can recover an unmarked file")
+            target, _ = self._destination(job)
+            recover_legacy_partial(target, _partial_owner(job), token)
+            updated = {**job, "legacy_transfer": False, "error": None, "updated_at": _utc_now()}
+            self._commit_locked(updated)
+        self._emit(updated)
+
     def retry(self, job_uuid: str) -> dict[str, Any]:
         return self._queue_jobs([job_uuid], retry=True)[0]
 
@@ -635,6 +726,7 @@ class DownloadQueueManager:
             now = _utc_now()
             started = []
             for job in jobs:
+                _check_format(job)
                 has_partial, partial_bytes = self._partial_status(job)
                 total = job.get("size") or 0
                 progress = {
@@ -667,8 +759,16 @@ class DownloadQueueManager:
             invalid = [job for job in jobs if job.get("state") not in _REMOVABLE_STATES]
             if invalid:
                 raise ValueError("Queued or active jobs cannot be removed")
-            if any(job.get("state") in {"failed", "cancelled"} and self._partial_status(job)[0] for job in jobs):
-                raise ValueError("Delete retained partial files before removing their queue entries")
+            for job in jobs:
+                if job["state"] not in {"failed", "cancelled"}:
+                    continue
+                try:
+                    _registered_root(job)
+                except (KeyError, OSError, ValueError):
+                    # Forget only the record. An old index may now name another folder.
+                    continue
+                if self._partial_status(job)[0]:
+                    raise ValueError("Delete retained partial files before removing their queue entries")
             removed = [job["uuid"] for job in jobs]
             removed_set = set(removed)
             self._persist_locked([job for job in self._jobs if job["uuid"] not in removed_set])
@@ -706,7 +806,7 @@ class DownloadQueueManager:
             if job.get("state") not in {"failed", "cancelled"}:
                 raise ValueError("Only failed or cancelled jobs can discard partial data")
             target, _relative_path = self._destination(job)
-            removed_bytes = discard_partial_download(target)
+            removed_bytes = discard_partial_download(target, partial_owner=_partial_owner(job))
             total = job.get("size") or 0
             job = {**job, "resume_pending": False}
             job["progress"] = {
@@ -767,6 +867,10 @@ class DownloadQueueManager:
         return result
 
     def _phase(self, job_uuid: str, phase: str, processed: int = 0, total: int = 0) -> None:
+        # A retry becomes legal only once the transfer and its reservations
+        # have unwound. The worker publishes the single terminal transition.
+        if phase not in _ACTIVE_STATES:
+            return
         percent = int(processed * 100 / total) if total > 0 else 0
         now_mono = time.monotonic()
         with self._lock:
@@ -825,12 +929,11 @@ class DownloadQueueManager:
 
     def _destination(self, job: dict[str, Any], *, for_download: bool = False) -> tuple[Path, str]:
         destination = job["destination"]
-        category = destination["category"]
-        root, _index = resolve_destination_root(
-            category,
-            destination["root_id"],
-            for_download=for_download,
-        )
+        root = _registered_root(job)
+        if for_download:
+            root.mkdir(parents=True, exist_ok=True)
+            if root.resolve(strict=True) != root:
+                raise ValueError("Destination folder changed during transfer")
         relative_path = destination["relative_path"]
         _root, target, normalized = prepare_download_destination(
             root,
@@ -845,21 +948,27 @@ class DownloadQueueManager:
         staging = Path(f"{target}.part")
         if staging.is_symlink():
             raise ValueError("Symlinked download staging files are forbidden")
-        if not staging.exists():
+        if not partial_belongs_to(target, _partial_owner(job)):
             return False, 0
+        if not staging.exists():
+            # The ownership marker alone still reserves this filename.
+            return True, 0
         if not staging.is_file():
             raise ValueError("Download staging path must be a regular file")
         return True, staging.stat().st_size
 
     def _rename_destination(self, job_uuid: str, job: dict[str, Any], target: Path) -> tuple[Path, str]:
-        if not target.exists():
+        if not target.exists() and (not has_staging_files(target) or partial_belongs_to(target, _partial_owner(job))):
             return target, job["destination"]["relative_path"]
         stem, suffix = target.stem, target.suffix
         for index in range(1, 10000):
-            candidate = target.with_name(f"{stem} ({index}){suffix}")
-            if candidate.exists() or candidate.is_symlink():
+            end = f" ({index}){suffix}"
+            budget = MAX_FILENAME_BYTES - len(end.encode())
+            short_stem = stem.encode()[:budget].decode("utf-8", errors="ignore")
+            candidate = target.with_name(short_stem + end)
+            if candidate.exists() or candidate.is_symlink() or has_staging_files(candidate):
                 continue
-            relative = str(PurePosixPath(job["destination"]["relative_path"]).with_name(candidate.name))
+            relative = _safe_relative_path(job["destination"].get("subfolder", ""), candidate.name)
             with self._lock:
                 current = self._job_locked(job_uuid)
                 destination = {**current["destination"], "filename": candidate.name, "relative_path": relative}
@@ -887,20 +996,29 @@ class DownloadQueueManager:
             self._commit_locked(job)
             job = copy.deepcopy(job)
         self._emit(job)
-        destination = job["destination"]
-        category = destination["category"]
-        resolve_destination_root(category, destination["root_id"], for_download=False)
+        _check_format(job)
+        _registered_root(job)
         identity = job["provider_identity"]
+        if job.get("pending_metadata"):
+            target, relative_path = self._destination(job)
+            if not target.is_file():
+                raise ValueError("The installed file changed before its metadata could be saved")
+            self._complete_transfer(job, target, relative_path)
+            return
         self._validate_provider_identity(identity)
         target, relative_path = self._destination(job, for_download=True)
         conflict = job["conflict_policy"]
+        if conflict != "overwrite" and target.exists() and self._partial_status(job)[0]:
+            raise ValueError("A destination file and retained partial both exist. Review the file and delete the partial before retrying.")
         if conflict == "rename":
             target, relative_path = self._rename_destination(job_uuid, job, target)
         elif target.exists() and conflict == "skip":
             verified_file = _file_stamp(target)
             local_sha = sha256_for(
                 target,
-                write_sidecar=True,
+                use_sidecar=False,
+                write_sidecar=False,
+                progress_cb=lambda processed, total: self._phase(job_uuid, "verifying", processed, total),
                 reference_type="download-manager-local",
                 folder_role=job["destination"]["category"],
                 relative_path=relative_path,
@@ -936,6 +1054,16 @@ class DownloadQueueManager:
         else:
             url = hf_hub_url(identity["repo_id"], identity["path"], revision=identity["commit"])
             token = resolve_auth_token("huggingface")
+        def validate_promotion() -> None:
+            # A transfer may take hours. Recheck the live registration, policy
+            # and nested path even after the staging file has been verified.
+            _check_format(job)
+            _, checked, _ = prepare_download_destination(
+                _registered_root(job), requested_filename=relative_path, resolved_filename=target.name,
+            )
+            if checked != target:
+                raise ValueError("Destination changed during download")
+
         if not reserve_download_id(job_uuid):
             raise RuntimeError("Download job identity is already reserved")
         digest = job["expected_digest"]
@@ -950,17 +1078,32 @@ class DownloadQueueManager:
                 progress_cb=lambda processed, total: self._progress(job_uuid, processed, total),
                 phase_cb=lambda phase, processed, total: self._phase(job_uuid, phase, processed, total),
                 download_id=job_uuid,
+                require_idle_promotion=conflict == "overwrite",
                 retry_busy_promotion=True,
                 allow_replace_existing=conflict == "overwrite",
                 keep_partial_on_cancel=True,
+                partial_owner=_partial_owner(job),
+                validate_promotion=validate_promotion,
                 provider_name="CivitAI" if provider == "civitai" else "Hugging Face",
             )
         finally:
             release_download_id(job_uuid)
         if not success:
             raise ValueError("Verified provider download failed")
+        self._complete_transfer(job, target, relative_path)
+
+    def _complete_transfer(self, job: dict[str, Any], target: Path, relative_path: str) -> None:
+        job_uuid = job["uuid"]
+        digest = job["expected_digest"]
+        provider = job["provider_identity"]["provider"]
         self._phase(job_uuid, "verifying", 0, target.stat().st_size)
         verified_file = _file_stamp(target)
+        if job.get("pending_metadata") and job["pending_metadata"] != verified_file:
+            raise ValueError("The installed file changed before verification")
+        # Acquisition already verified and promoted the file. Remember that
+        # destination before either the hash record or provider metadata is written.
+        if not job.get("pending_metadata"):
+            self._update(job_uuid, pending_metadata=verified_file)
         local_sha = sha256_for(
             target,
             use_sidecar=False,
@@ -981,6 +1124,7 @@ class DownloadQueueManager:
         self._update(
             job_uuid,
             state="completed",
+            pending_metadata=None,
             local_sha256=local_sha,
             provider_verified=True,
             verified_file=verified_file,
@@ -1078,6 +1222,8 @@ class DownloadQueueManager:
             log.debug(_LOG_PREFIX, "Progress event is unavailable")
 
     def export_bundle(self, job_ids: list[str]) -> dict[str, Any]:
+        if len(job_ids) > MAX_QUEUE_BATCH:
+            raise ValueError(f"Select up to {MAX_QUEUE_BATCH} jobs per bundle")
         with self._lock:
             self._ensure_available()
             selected = copy.deepcopy(self._selected_jobs_locked(job_ids))
@@ -1096,7 +1242,10 @@ class DownloadQueueManager:
                     "conflict_policy": job["conflict_policy"],
                 },
             )
-        return {"schema_version": _BUNDLE_SCHEMA_VERSION, "kind": "rvtools-download-bundle", "items": items}
+        bundle = {"schema_version": _BUNDLE_SCHEMA_VERSION, "kind": "rvtools-download-bundle", "items": items}
+        if len(json.dumps({"bundle": bundle}, ensure_ascii=False).encode()) > MAX_BUNDLE_BYTES:
+            raise ValueError("Bundle exceeds the 1 MiB import limit. Select fewer jobs.")
+        return bundle
 
 
 _MANAGER: DownloadQueueManager | None = None

@@ -2,6 +2,8 @@
 import json
 
 from ..scene.scene_images import scene_image_report
+from . import ltx_timeline as ltx
+from . import studio_clips
 from .video_run import _contained_file, media_root
 from .video_scene_transitions import transition_report
 from .video_source_guidance import (
@@ -25,6 +27,8 @@ _ROLE = "RvTools.videoRunLoader"
 
 
 def checkpoint_family(checkpoint):
+    if studio_clips.is_studio_clip(checkpoint.get("plan")):
+        return checkpoint["plan"]["family"]
     if is_guided(checkpoint.get("plan")):
         return checkpoint["plan"]["family"]
     if checkpoint.get("kind") == "clips":
@@ -159,7 +163,12 @@ def settings_text(root, manifest, checkpoint, *, loader=None):
              f"Loader preset · {loader.get('preset') or 'Not recorded'}",
              f"Model file · {loader.get('model') or 'Not recorded'}"]
     metadata = _mapping(_mapping(checkpoint.get("plan")).get("source_metadata"))
-    if is_guided(plan := checkpoint.get("plan")):
+    plan = checkpoint.get("plan")
+    if studio_clips.is_studio_clip(plan) and not ltx.is_ltx(plan):
+        lines.append(f"Wan guidance · {plan['settings']['mode']} · {plan['fps']} fps")
+    elif ltx.is_ltx(plan):
+        lines.append(f"LTX guidance · {plan['settings']['mode']} · {plan['settings']['upscaler'] or 'Single pass'}")
+    elif is_guided(plan):
         settings = plan["settings"]
         strength = "" if settings["guide"] in H3_REFERENCES else f" · strength {settings['strength']:g}"
         lines.append(f"Source guidance · {settings['guide']}{strength} · up to {settings['part_seconds']:g} s per render")

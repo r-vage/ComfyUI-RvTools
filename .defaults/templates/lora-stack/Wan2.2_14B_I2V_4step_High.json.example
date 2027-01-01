@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "audioStrength": 1,
+      "clipStrength": 1,
+      "enabled": true,
+      "id": "385ce053-fef6-454d-9437-026b1ea9a27f",
+      "resource": {
+        "name": "wan/Wan2.2-Lightning_I2V-A14B-4steps-lora_HIGH_fp16.safetensors"
+      },
+      "strength": 1
+    }
+  ],
+  "mode": "model",
+  "version": 1
+}

@@ -526,11 +526,20 @@ def _require_bool(mapping: dict[str, Any], key: str) -> bool:
 
 
 def segment_reference_count(plan: dict[str, Any]) -> int:
-    # A final bridge can use one extra input without creating another scene or prompt.
     count = plan["image_count"]
-    if plan.get("closing_image_index") == count:
-        return count + 1
-    return count
+    base = count + int(plan.get("closing_image_index") == count)
+    if "bridge_images" not in plan:
+        return base
+    # A Studio bridge may end on an independent image. The next interval
+    # still owns its own start and prompt. Extra inputs follow the starts.
+    bridges = plan["bridge_images"]
+    if (plan["segment_strategy"] != "first_last_bridge" or not isinstance(bridges, list)
+            or len(bridges) != count - 1 or any(type(i) is not int or i < 0 for i in bridges)):
+        raise ValueError("Invalid Studio bridge references.")
+    extras = {i for i in bridges if i >= base}
+    if extras != set(range(base, base + len(extras))):
+        raise ValueError("Missing Studio bridge references.")
+    return base + len(extras)
 
 
 def validate_segment_plan(plan: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -616,6 +625,7 @@ def validate_segment_plan(plan: Any) -> tuple[dict[str, Any], list[dict[str, Any
         if plan["technical_split_source"] != "original_image_reset":
             raise ValueError("Single-image manual cuts require original_image_reset.")
     tasks = plan.get("tasks")
+    reference_count = segment_reference_count(plan)
     if not isinstance(tasks, list) or not tasks:
         raise ValueError("Plan tasks must be a non-empty list.")
 
@@ -698,7 +708,7 @@ def validate_segment_plan(plan: Any) -> tuple[dict[str, Any], list[dict[str, Any
             raise ValueError(f"Plan task {index} start guide must be on its planned opening frame.")
         if has_last != (last_index is not None and endpoint_index is not None):
             raise ValueError(f"Plan task {index} has incomplete endpoint metadata.")
-        if last_index is not None and not 0 <= last_index < segment_reference_count(plan):
+        if last_index is not None and not 0 <= last_index < reference_count:
             raise ValueError(f"Plan task {index} has an invalid last image.")
         if endpoint_index is not None and (
             endpoint_index != crop_start + keep_frames
@@ -718,9 +728,10 @@ def validate_segment_plan(plan: Any) -> tuple[dict[str, Any], list[dict[str, Any
         if endpoint_role == "closing" and last_index != closing:
             raise ValueError(f"Plan task {index} has the wrong closing image.")
         if endpoint_role == "destination":
-            if last_index != owner + 1 or output_end not in transitions:
+            expected = plan["bridge_images"][owner] if "bridge_images" in plan and owner < image_count - 1 else owner + 1
+            if last_index != expected or output_end not in transitions:
                 raise ValueError(f"Plan task {index} has an invalid destination endpoint.")
-            destination_endpoints.append((output_end, int(last_index), index))
+            destination_endpoints.append((output_end, owner + 1, index))
         elif endpoint_role == "same_source_experimental" and last_index != owner:
             raise ValueError(f"Plan task {index} has an invalid same-source endpoint.")
         starts_interval = output_start in transitions

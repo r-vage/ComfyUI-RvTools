@@ -9,11 +9,11 @@ export const onDownloadCatalogChange = callback => {
 
 export function locateResource(state, key, role) {
     const config = state.config;
-    if (key === 'model') return config.model?.resource;
-    if (key === 'vae' || key === 'audioVae') return config[key]?.resource;
     if (role === 'clip') return config.clip?.encoders?.find(row => row.id === key)?.resource;
     if (role === 'loras') return (config.entries ?? config.loras?.entries)?.find(row => row.id === key)?.resource
         ?? state.editor.disabledLoras?.[key]?.resource;
+    if (key === 'model') return config.model?.resource;
+    if (key === 'vae' || key === 'audioVae') return config[key]?.resource;
 }
 
 function context(state, role) {
@@ -48,9 +48,12 @@ export function captureDownloadTarget(controller, { key, role, resource }) {
             if (!valid) return;
             valid = false; targets.delete(this); this.onRelease?.();
         },
-        accepts(category) {
-            return (role === 'clip' ? ['clip', 'text_encoders']
-                : role === 'diffusion_models_gguf' ? ['diffusion_models'] : [role]).includes(category);
+        accepts(category, filename) {
+            const gguf = role === 'diffusion_models_gguf';
+            const categories = role === 'clip' ? ['clip', 'text_encoders'] : [gguf ? 'diffusion_models' : role];
+            if (!categories.includes(category) || !filename) return false;
+            if (/\.gguf$/i.test(filename)) return gguf || role === 'clip';
+            return !gguf && /\.(safetensors|sft|ckpt|pt|pth|bin)$/i.test(filename);
         },
         apply(value) {
             if (!this.current()) return false;

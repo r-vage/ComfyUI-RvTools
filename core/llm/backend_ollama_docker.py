@@ -37,6 +37,7 @@ from .docker_image_policy import resolve_managed_docker_image
 from ..storage.json_store import update_json_object, write_json_object
 from ..runtime.logger import log
 from .generation_control import cancellable, check_cancelled
+from .vision_inputs import EncodedImage, image_base64
 
 _LOG_PREFIX = "Ollama Docker"
 
@@ -2188,7 +2189,7 @@ def generate_with_ollama_vision(
 def generate_ollama(
     smart_lm_instance,
     prompt: str,
-    image_paths: Optional[List[str]] = None,
+    image_paths: Optional[List[str | Path | EncodedImage]] = None,
     max_tokens: int = 1024,
     temperature: float = 0.7,
     top_p: float = 0.9,
@@ -2216,7 +2217,7 @@ def generate_ollama(
     # Args:
     #     smart_lm_instance: OllamaWrapper instance with ollama_model_name and ollama_base_url
     #     prompt: The prompt text
-    #     image_paths: Optional list of image paths for vision models
+    #     image_paths: Ordered in-memory JPEGs or image file paths
     #     max_tokens: Maximum tokens to generate
     #     temperature: Sampling temperature
     #     top_p: Top-p sampling
@@ -2392,17 +2393,11 @@ def generate_ollama(
             use_vision = True
 
     if use_vision and image_paths:
-        # Use vision API
-        import base64
-
-        # Convert images to base64
+        # Reuse pre-encoded images while supporting existing path callers.
         images_b64 = []
         for img_path in image_paths:
             try:
-                with open(img_path, "rb") as f:
-                    img_data = f.read()
-                    images_b64.append(base64.b64encode(img_data).decode("utf-8"))
-                    log.debug(_LOG_PREFIX, f"Loaded image: {img_path} ({len(img_data)} bytes)")
+                images_b64.append(image_base64(img_path))
             except Exception as e:
                 log.error(_LOG_PREFIX, f"Failed to read image {img_path}: {e}")
 

@@ -1,5 +1,7 @@
 # Shared Smart LM registry model resolution and acquisition.
 
+import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -147,11 +149,68 @@ def resolve_registered_gguf_file(entry: dict[str, Any], quantization: str | None
     return None
 
 
+def _model_folders(entry: dict[str, Any], llm_base: Path) -> list[Path]:
+    name = entry["name"]
+    repo_id = entry.get("repo_id", "")
+    candidates = [llm_base / name]
+    if "/" in repo_id:
+        alternative = llm_base / repo_id.rsplit("/", 1)[-1]
+        if alternative not in candidates:
+            candidates.append(alternative)
+    if entry.get("family") == "Florence":
+        import folder_paths
+
+        candidates.append(Path(folder_paths.models_dir) / "florence2" / name)
+    return candidates
+
+
+def local_model_signature(path: Path) -> tuple:
+    """Track weights, tokenizer and model configuration without loading a model."""
+    from .text_encoders import file_signature
+
+    if not path.is_dir():
+        return file_signature(path) if path.is_file() else ()
+    extensions = {".safetensors", ".bin", ".pt", ".pth", ".ckpt", ".json", ".model", ".txt", ".jinja"}
+    return tuple(
+        file_signature(file)
+        for file in sorted(path.iterdir())
+        if file.suffix.lower() in extensions and not file.name.startswith(".") and file.is_file()
+    )
+
+
+def registered_selection_signature(display_name: str, quantization: str | None) -> str:
+    """Fingerprint the selected entry and its local files without invoking provider discovery."""
+    from .model_registry import get_model_entry
+    from .text_encoders import file_signature
+
+    entry = get_model_entry(display_name)
+    if not entry:
+        return display_name
+    backend = entry["backend"]
+    files = ()
+    try:
+        if backend != "ollama":
+            path, _ = resolve_registered_model_path(entry, quantization, local_files_only=True)
+            if path and backend == "wd14":
+                files = tuple(file_signature(Path(path) / name) for name in ("model.onnx", "selected_tags.csv"))
+            elif path and backend in GGUF_BACKENDS:
+                projector = resolve_registered_mmproj_path(entry, path)
+                files = file_signature(Path(path)), file_signature(Path(projector)) if projector else None
+            elif path:
+                files = local_model_signature(Path(path))
+    except (OSError, ValueError):
+        # A connected settings pipe can override a missing local selection at execution.
+        files = ()
+    payload = (entry, files, load_defaults().get("n_batch", 512) if backend == "gguf" else None)
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
 def resolve_registered_model_path(
     entry: dict[str, Any],
     quantization: str | None = None,
     *,
     log_prefix: str = _LOG_PREFIX,
+    local_files_only: bool = False,
 ) -> tuple[str, bool]:
     # Resolve one registry entry to a local path and whether acquisition is needed.
     backend = entry.get("backend")
@@ -219,18 +278,7 @@ def resolve_registered_model_path(
             return str(model_dir), needs_adoption
         return str(model_dir), True
 
-    model_dir = llm_base / name
-    candidates = [model_dir]
-    if repo_id and "/" in repo_id:
-        alternative = llm_base / repo_id.rsplit("/", 1)[-1]
-        if alternative not in candidates:
-            candidates.append(alternative)
-
-    if entry.get("family") == "Florence":
-        import folder_paths  # type: ignore
-
-        candidates.append(Path(folder_paths.models_dir) / "florence2" / name)
-
+    candidates = _model_folders(entry, llm_base)
     for candidate in candidates:
         if not candidate.exists():
             continue
@@ -238,11 +286,13 @@ def resolve_registered_model_path(
             candidate,
             repo_id=repo_id or None,
             revision=entry.get("revision"),
+            local_files_only=local_files_only,
         )
         if is_complete:
             return str(candidate), False
-        log.warning(log_prefix, f"Model folder '{candidate}' exists but is incomplete.")
-    return str(model_dir), True
+        if not local_files_only:
+            log.warning(log_prefix, f"Model folder '{candidate}' exists but is incomplete.")
+    return str(candidates[0]), True
 
 
 def resolve_registered_mmproj_path(

@@ -3,6 +3,7 @@ import { app, api } from '../comfy/index.js';
 import { element as el } from '../panels/panel-controls.js';
 import { action, card, collapse, renderLayout, showPage, toggle } from './creator-layout.js';
 import { SizeMenu } from '../panels/panel-size-menu.js';
+import { BrowserTextSizes } from '../panels/panel-text-layout.js';
 import { button, cutRule, describe, fieldTips, row, videoTips } from './creator-help.js';
 import { clamp, clone, renderKey, times } from './creator-state.js';
 import { executionTarget } from '../shared/execution-scope.js';
@@ -25,6 +26,7 @@ export class CreatorForm {
         this.controller = controller; this.root = controller.root; this.defaults = controller.state.value();
         this.openSource = {}; this.zoom = 1; this.snap = true;
         this.sizes = new SizeMenu();
+        this.textSizes = new BrowserTextSizes('VideoTimelineCreator');
         this.active = {};
         this.scrolls = new Map();
         this.tracks = {};
@@ -33,6 +35,7 @@ export class CreatorForm {
     get config() { return this.controller.state.config; }
     get row() { return this.config.shots[this.index]; }
     get total() { return times(this.config.shots).at(-1); }
+    get previewBoundaries() { return this.ui.preview?.boundaries; }
     get fps() { return this.controller.spec.planning.fps[this.config.planning?.model] || this.config.fps || this.ui.fps || 24; }
     get videos() {
         return this.config.media.filter(m => m.kind === 'video' && !m.missing).map(item => ({
@@ -40,13 +43,16 @@ export class CreatorForm {
         })).filter(m => m.length > 0);
     }
     get videoLength() { return this.videos.reduce((a, b) => a + b.length, 0); }
-    name(m) { return (m.file || m.binding || m.id) + (m.shot_only ? ' · shot only' : '') + (m.missing ? ' · missing' : ''); }
+    name(m) {
+        const file = m.storage === 'output' ? m.file?.split('/').at(-1) : m.file;
+        return (file || m.binding || m.id) + (m.end_for ? ' · last' : m.shot_only ? ' · shot only' : '') + (m.missing ? ' · missing' : '');
+    }
     url(item) {
         if (!item || item.missing) return '';
         let ref = this.ui.files?.[item.id];
         if (item.file) {
             const path = item.file.split('/'), filename = path.pop();
-            ref = { filename, subfolder: path.join('/'), type: 'input' };
+            ref = { filename, subfolder: path.join('/'), type: item.storage === 'output' ? 'output' : 'input' };
         }
         return ref ? api.apiURL('/view?' + new URLSearchParams(ref)) : '';
     }
@@ -111,9 +117,8 @@ export class CreatorForm {
     }
     jump(index, force = false) {
         this.pausePreview();
-        // Chromium rounds a fractional frame down when seeking to the exact boundary.
-        const frame = this.ui.preview?.boundaries?.[index];
-        this.seek(frame == null ? times(this.config.shots)[index] : Math.ceil(frame * 1e6 / this.fps) / 1e6);
+        const frame = this.previewBoundaries?.[index];
+        this.seek(frame == null ? times(this.config.shots)[index] : frame / this.fps);
         this.select(index, force);
         this.follow();
     }
@@ -126,7 +131,7 @@ export class CreatorForm {
     }
     atTime() {
         if (!this.config.shots.length) return -1;
-        const cuts = this.ui.preview?.boundaries;
+        const cuts = this.previewBoundaries;
         if (cuts) {
             const next = cuts.findIndex(frame => frame > this.position * this.fps + 1e-6);
             return (next < 0 ? cuts.length - 1 : next) - 1;
@@ -150,23 +155,30 @@ export class CreatorForm {
         box.append(summary, child);
         return box;
     }
-    number(obj, key, label, min = 0, step = .01, max = 86400) {
+    number(obj, key, label, min = 0, step = .01, max = 86400, description = fieldTips[key]) {
         const input = el('input'); input.type = 'number';
         input.min = min; input.max = max; input.step = step; input.value = numberText(obj[key] ?? 0);
         input.onchange = () => {
-            const value = input.valueAsNumber;
+            let value = input.valueAsNumber;
+            // The shot-count spinner jumps directly between automatic and one shot.
+            if (key === 'count' && min === -1 && value === 0) {
+                value = obj[key] === -1 ? 1 : -1;
+                input.value = value;
+            }
             if (!Number.isFinite(value) || value < min || value > max || step >= 1 && !Number.isInteger((value - min) / step)) {
                 input.value = obj[key] ?? 0; return;
             }
+            // Committing on blur must leave the Build timeline button under the pointer.
+            const buildSetting = obj === this.config && obj.studio && ['duration', 'count', 'skip_tail_frames'].includes(key);
             this.edit(() => {
                 obj[key] = value;
                 if (obj === this.row) this.config.automatic = false;
-            }, !['start', 'end'].includes(key));
+            }, !buildSetting && !['start', 'end'].includes(key));
         };
         const tip = obj === this.row && key === 'duration'
             ? 'Length of this shot in seconds. Changing it shifts every later shot and the end of the timeline.'
-            : fieldTips[key];
-        return caption(label, input, typeof tip === 'function' ? tip(obj) : tip);
+            : description;
+        return caption(label, input, typeof tip === 'function' ? tip(obj, this.fps) : tip);
     }
     choice(obj, key, label, options, tip = fieldTips[key], fallback = '') {
         const select = el('select');
@@ -187,6 +199,7 @@ export class CreatorForm {
     }
     text(obj, key, label, placeholder = '') {
         const input = el('textarea'); input.placeholder = placeholder; input.value = obj[key] ?? '';
+        this.textSizes.attach(input, key);
         input.disabled = key === 'prompt' && obj.locked;
         let fresh = true;
         input.onfocus = () => {
@@ -211,9 +224,15 @@ export class CreatorForm {
         return this.choice(this.config.audio, key, label, options);
     }
     effects(target) {
+        const { studio, planning, run } = this.config;
+        const motionTip = studio && planning.model === 'WAN InfiniteTalk'
+            ? run && !run.wan_overlap_in_warmup
+                ? 'This run keeps its original motion behavior. Branch the project to enable Continue motion at cuts.'
+                : 'Continue motion carries the last visible frames across the cut. New shot and Automatic start from the assigned picture and allow time for reframing.'
+            : fieldTips.motion;
         return row(this.choice(target, 'picture', 'Visual', this.controller.spec.blends),
             this.number(target, 'seconds', 'Blend (s)', 0, .05, 60),
-            this.choice(target, 'motion', 'Motion', { auto: 'Automatic', new: 'New shot', continue: 'Continue motion' }),
+            this.choice(target, 'motion', 'Motion', { auto: 'Automatic', new: 'New shot', continue: 'Continue motion' }, motionTip),
             this.number(target, 'influence', 'Prior prompt %', 0, 1, 100));
     }
     detectButton() {
@@ -272,11 +291,34 @@ export class CreatorForm {
         if (s) transition.append(this.link('Shots','Transition','Outgoing transition for shot ' + (this.index+1) + ' →'));
         return [transition];
     }
+    get referenceMode() {
+        const planning = this.config.planning;
+        const wan = this.controller.spec.planning.wanFamilies?.[planning.model];
+        return wan ? planning[wan.mode] : planning.model === 'Native LTX 2.5' ? planning.ltx_mode : null;
+    }
     reference() {
         const options = { '': 'No reference' };
-        for (const m of this.config.media) if (m.kind === 'image') options[m.id] = this.name(m);
-        const ref = row(this.choice(this.row,'image','Reference',options),shotPicture(this,this.row));
+        for (const m of this.config.media) if (m.kind === 'image' && !m.end_for) options[m.id] = this.name(m);
+        const mode = this.referenceMode;
+        const text = mode === 'Text to video';
+        const ref = row(this.choice(this.row,'image',text ? 'Draft reference' : 'Reference', options,
+            text ? 'Available to Smart LM only. No picture is sent to the sampler.' : undefined),shotPicture(this,this.row));
         ref.classList.add('ct-reference');
+        const { planning, studio, image_assignment, media } = this.config;
+        const h3End = studio && planning.model.includes('H3') && !this.controller.spec.planning.guides[planning.model]
+            && planning.guidance === 'First and last' && image_assignment !== 'Per source clip';
+        const vaceEnd = studio && planning.model === 'WAN VACE' && planning.motion[planning.model].reference_mode?.startsWith('First and last');
+        if (mode === 'First and last' || h3End || vaceEnd) {
+            const key = h3End ? 'h3_end' : vaceEnd ? 'vace_end' : planning.model === 'Native LTX 2.5' ? 'ltx_end' : 'wan_end';
+            const paired = media.find(m => m.end_for && m.end_for === this.row.image);
+            const choices = { ...options, '': paired ? 'Paired · ' + this.name(paired) : 'Next reference' };
+            for (const m of media) if (m.end_for) choices[m.id] = this.name(m);
+            const end = this.choice(this.row, key, 'Last frame', choices,
+                'Choose a shot override or use the paired last image. Without a pair the next shot supplies the end. The final shot uses the following library picture or its own start.');
+            const fields = el('div', 'ct-stack');
+            fields.append(ref, end);
+            return fields;
+        }
         return ref;
     }
     writerTools() {
@@ -284,7 +326,8 @@ export class CreatorForm {
         const setup = button('Setup…','Choose models, tasks and token limits for analysis and prompt drafts.',
             () => this.setupWriter(), 'Smart LM setup');
         setup.setAttribute('aria-haspopup','dialog');
-        const items = [card('Smart LM · ' + (c.writer_mode === 'creator' ? 'Timeline Creator' : 'Connected loader'),setup)];
+        const editor = c.studio ? 'Timeline Studio' : 'Timeline Creator';
+        const items = [card('Smart LM · ' + (c.writer_mode === 'creator' ? editor : 'Connected loader'),setup)];
         if (s) {
             const tools = row();
             for (const [label,name,tip] of [
@@ -371,6 +414,9 @@ export class CreatorForm {
     }
     get previewAction() { return Object.hasOwn(previewOptions(this), this.previewSource) ? this.previewSource : 'preview'; }
     seek(value, fromPlayer = false) {
+        // A paused seek can echo the browser's rounded timestamp. Keep the
+        // exact requested position across redraws and subsequent edits.
+        if (fromPlayer && this.player?.paused && Math.abs(value - this.position) < 3e-6) value = this.position;
         const time = this.position = clamp(value, 0, this.total);
         this.head.style.left = (this.total ? time / this.total * 100 : 0) + '%';
         const frame = Math.floor(time * this.fps + 1e-6);
@@ -378,8 +424,7 @@ export class CreatorForm {
         this.readout.title = numberText(time) + ' s · frame ' + frame;
         const index = this.atTime();
         seekPreview(this, time, index, fromPlayer);
-        if (fromPlayer && index !== this.highlight) this.select(index);
-        this.highlight = index;
+        if (fromPlayer) this.select(index);
         this.syncTools();
         if (fromPlayer) this.follow();
     }
@@ -511,6 +556,7 @@ export class CreatorForm {
             if (guide_opening != null) state.config.guide_opening = guide_opening;
             if (remove_opening_flash != null) state.config.remove_opening_flash = remove_opening_flash;
             state.config.planning = planning;
+            if (this.controller.spec.shotSeconds) state.config.duration = this.controller.spec.shotSeconds[planning.model];
             state.config.video.motion = !!this.controller.spec.planning.guides[planning.model];
         });
     }
@@ -530,14 +576,11 @@ export class CreatorForm {
                 if (detail.output?.creator) {
                     let target;
                     try { target = executionTarget(root, this.controller.node); } catch { return; }
-                    if (String(detail.node) === target) this.executed(detail.output.creator[0]);
+                    if (String(detail.display_node ?? detail.node) === target) this.executed(detail.output.creator[0]);
                 } else this.reviewed(detail);
             }, { signal });
             for (const name of ['execution_interrupted', 'execution_error']) api.addEventListener(name, ({detail}) => {
-                if (this.pending && this.pending.promptId === detail.prompt_id) {
-                    this.pending = null;
-                    this.status.textContent = detail.exception_message || 'Preparation interrupted.';
-                }
+                if (this.pending && this.pending.promptId === detail.prompt_id) this.failed(detail);
             }, { signal });
         }
         this.rememberScroll();
@@ -546,13 +589,17 @@ export class CreatorForm {
         this.tab ??= this.row ? 'Shots' : 'Project';
         if (!this.row) this.pinned = false;
         if (!this.body) this.zoom = clamp(Math.ceil(this.config.shots.length / 8), 1, 12);
-        this.highlight = -1;
         const left = view?.scrollLeft ?? 0, top = view?.scrollTop ?? 0;
-        renderLayout(this);
+        this.renderLayout();
         const tracks = this.shell.querySelector('.ct-scroll');
         tracks.scrollTo(left,top);
         this.seek(this.position);
         this.syncSelection();
+    }
+    renderLayout() { renderLayout(this); }
+    failed(detail) {
+        this.pending = null;
+        this.status.textContent = detail.exception_message || 'Preparation interrupted.';
     }
     showStatus() {
         const c = this.config;
@@ -590,6 +637,7 @@ export class CreatorForm {
         if (undo) undo.disabled = !this.controller.state.undo.length;
     }
     dispose() {
+        this.textSizes.disconnect();
         this.sizes.close();
         this.popup?.close();
         collapse(this);

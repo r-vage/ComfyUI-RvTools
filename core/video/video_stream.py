@@ -2,18 +2,21 @@
 
 import os
 import tempfile
+from bisect import bisect_left
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from fractions import Fraction
-from itertools import chain
+from itertools import chain, pairwise
 
 import numpy as np
 import torch
 from comfy_api.latest import InputImpl
 from comfy_api.latest._util import normalize_crop_rect
 
+from ..scene.scene_images import source_spans
 from .video_loader import (
+    _cached_scan,
     _normalize_component_audio,
     _open,
     _pixels,
@@ -59,6 +62,8 @@ def encode_processed_video(media, source, frames, prefix):
         for key in ("rvtools_source_has_audio", "rvtools_source_clips", "rvtools_reference_lengths"):
             if hasattr(media, key):
                 setattr(result, key, getattr(media, key))
+        if source.timing.spans and not getattr(result, "rvtools_source_clips", None):
+            result.rvtools_clip_starts = [first for _, first, _ in source.timing.spans if first]
         return result
     except BaseException as error:
         if path is not None:
@@ -80,7 +85,25 @@ class VideoFrameSource:
     trim_seconds: float = 0.0
 
 
-def video_frame_source(video, *, preserve_audio_format=False, allow_alpha=False):
+def _playlist_timing(video, timing, *, scan=None, first=0):
+    """Rebase live source timestamps and archived frame indices to the same trim."""
+    starts = getattr(video, "rvtools_clip_starts", ())
+    if getattr(video, "rvtools_source_clips", None):
+        times = scan.times if scan else timing.timestamps
+        duration = times[-1] + scan.durations[-1] - times[0] if scan else timing.duration
+        starts = [bisect_left(times, times[0] + moment) for _, moment, _ in source_spans(video, duration)[1:]]
+    if not starts:
+        return timing
+    if not isinstance(starts, (list, tuple)) or not all(type(i) is int for i in starts):
+        raise ValueError("Invalid Studio playlist boundaries.")
+    # Multiple short clips can project to the same output frame.
+    stop = first + len(timing)
+    edges = [first, *sorted({i for i in starts if first < i < stop}), stop]
+    spans = tuple((str(i), a - first, b - a) for i, (a, b) in enumerate(pairwise(edges)))
+    return VideoTiming(timing.durations, spans)
+
+
+def video_frame_source(video, *, preserve_audio_format=False, allow_alpha=False, file_version=None):
     from .frame_timeline import FrameTimeline
     from .video_clip_append import MemoryClipVideo
 
@@ -117,6 +140,7 @@ def video_frame_source(video, *, preserve_audio_format=False, allow_alpha=False)
         if len({(item.width, item.height) for item in parts}) != 1:
             raise ValueError("VIDEO clips must have matching dimensions before upscaling")
         timing = join_timing((index, item.timing) for index, item in enumerate(parts))
+        timing = _playlist_timing(video, timing)
         has_audio = video.complete_audio is not None or any(item.has_audio for item in parts)
         formats = {item.audio_format for item in parts if item.has_audio}
         rate, channels = (
@@ -153,7 +177,9 @@ def video_frame_source(video, *, preserve_audio_format=False, allow_alpha=False)
 
     if isinstance(video, InputImpl.VideoFromFile):
         source = video.get_stream_source()
-        scan = scan_video(source, allow_alpha=allow_alpha)
+        # A verified project upload can reuse its frame clock when only its audio is needed.
+        scan = (_cached_scan(source, file_version, allow_alpha) if file_version is not None
+                else scan_video(source, allow_alpha=allow_alpha))
         start_time, duration = video.get_active_trim_window()
         start = int(start_time / scan.time_base) * scan.time_base
         end = int((start_time + duration) / scan.time_base) * scan.time_base if duration else None
@@ -166,7 +192,7 @@ def video_frame_source(video, *, preserve_audio_format=False, allow_alpha=False)
         durations = list(scan.durations[first:stop])
         if end is not None:
             durations[-1] = min(durations[-1], end - scan.times[stop - 1])
-        timing = VideoTiming(tuple(durations))
+        timing = _playlist_timing(video, VideoTiming(tuple(durations)), scan=scan, first=first)
         # ComfyUI exposes trim publicly, but its file crop has no public getter.
         # Qualify the known native representation instead of calling get_components,
         # which would allocate the entire movie. Unknown representations fail below.
@@ -238,6 +264,7 @@ def video_frame_source(video, *, preserve_audio_format=False, allow_alpha=False)
         if images.ndim != 4 or images.shape[-1] not in ((3, 4) if allow_alpha else (3,)) or not len(images):
             raise ValueError("VIDEO components must contain a nonempty RGB image batch")
         timing = VideoTiming.constant(len(images), components.frame_rate)
+        timing = _playlist_timing(video, timing)
 
         def frames():
             if components.alpha is None:

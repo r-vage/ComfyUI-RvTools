@@ -1,6 +1,7 @@
 /** Edit the shared H3 video-to-video template as plain language. */
 import { api } from '../comfy/index.js';
 import { button, element, ensurePanelStyle } from '../panels/panel-controls.js';
+import { BrowserTextSizes } from '../panels/panel-text-layout.js';
 
 const route = '/rvtools/video/source-guidance/template';
 const sections = {
@@ -103,7 +104,7 @@ function createPromptPreview(node, getDraft, motion) {
     }
     options.oninput = update;
     update();
-    return { pane, update, cancel };
+    return { pane, shots, update, cancel };
 }
 
 export function openH3TemplateEditor(node = {}, motion) {
@@ -125,15 +126,19 @@ export function openH3TemplateEditor(node = {}, motion) {
     const events = new AbortController();
     let draft, defaults, revision, busy = false;
     const preview = createPromptPreview(node, () => draft, motion);
+    const textSizes = new BrowserTextSizes('VideoTimelineCreator.H3');
     const columns = element('div', 'rv-h3-template-columns');
     columns.append(editor, preview.pane);
 
     function renderFields() {
+        textSizes.disconnect();
+        textSizes.attach(preview.shots, 'preview');
         fields.replaceChildren();
         const key = selector.value;
         for (const [name, label] of Object.entries(sections[key][1])) {
             const input = element('textarea');
             input.rows = 3;
+            textSizes.attach(input, key + '.' + name);
             input.value = draft[key][name];
             input.oninput = () => {
                 draft[key][name] = input.value;
@@ -187,7 +192,7 @@ export function openH3TemplateEditor(node = {}, motion) {
     actions.append(reload, reset, button('Cancel', 'Cancel editing', () => dialog.close()), save);
     content.append(element('strong', '', title), note, columns, status, actions);
     dialog.append(content);
-    dialog.onclose = () => { events.abort(); preview.cancel(); dialog.remove(); };
+    dialog.onclose = () => { events.abort(); textSizes.disconnect(); preview.cancel(); dialog.remove(); };
     dialog.onpointerdown = event => event.stopPropagation();
     dialog.onkeydown = event => {
         event.stopPropagation();

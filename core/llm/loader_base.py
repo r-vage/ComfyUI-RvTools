@@ -485,6 +485,13 @@ def load_model_with_backend(
         kwargs.get("revision"),
         kwargs.get("expected_sha256"),
     )
+    if loading_method == "Transformers":
+        from .model_acquisition import local_model_signature
+
+        files = local_model_signature(Path(model_path))
+        if files:
+            revision = hashlib.sha256(repr((model_family, files)).encode()).hexdigest()[:16]
+            provenance_cache_token = f"{provenance_cache_token or ''}:files={revision}"
     if adapters:
         from .lora import identity
 
@@ -1073,10 +1080,11 @@ def load_model_with_backend(
         # methods and manage model lifecycle via container lifecycle instead.
         # With proper KV cache clearing between calls, GGUF models can be safely reused.
         # ============================================================================
-        gguf_cache_key = get_gguf_cache_key(str(model_file), context_size) + f":device={device}"
+        from .text_encoders import file_signature
+
         if local_gguf:
             from .gguf_text_encoders import inspect_llama_encoder
-            from .text_encoders import file_signature, resolve_text_encoder_path
+            from .text_encoders import resolve_text_encoder_path
 
             if resolve_text_encoder_path(local_gguf["filename"]) != model_file:
                 raise ValueError("The selected GGUF path changed. Refresh the model list.")
@@ -1084,8 +1092,12 @@ def load_model_with_backend(
             if not info or info["projector_filename"] != local_gguf.get("projector_filename"):
                 raise ValueError("The selected GGUF or its projector changed. Refresh the model list.")
             projector = info["_projector_path"]
-            signature = file_signature(model_file), file_signature(projector) if projector else None
-            gguf_cache_key += f":text_encoders={signature!r}:batch={n_batch}"
+        else:
+            mmproj_file = ensure_mmproj_path(ctx.to_dict(), str(model_file.parent))
+            projector = Path(mmproj_file) if mmproj_file else None
+        signature = file_signature(model_file), file_signature(projector) if projector else None
+        gguf_cache_key = get_gguf_cache_key(str(model_file), context_size)
+        gguf_cache_key += f":device={device}:family={family.value}:local={bool(local_gguf)}:files={signature!r}:batch={n_batch}"
         if repeat_window != 64:
             gguf_cache_key += f":repeat_window={repeat_window}"
         current_gguf_cached_key = get_cached_gguf_model_key()
@@ -1168,12 +1180,6 @@ def load_model_with_backend(
             # Qwen VL with vision support
             from llama_cpp import Llama  # type: ignore
 
-            # Get mmproj file for vision support - always search and update template
-            mmproj_file = ensure_mmproj_path(
-                ctx.to_dict(),
-                str(model_file.parent),
-            )
-
             if mmproj_file:
                 # Vision model with mmproj
                 require_gguf_vision_device(device)
@@ -1240,12 +1246,6 @@ def load_model_with_backend(
 
         elif family == ModelFamily.MISTRAL or family == ModelFamily.LLM_TEXT:
             from llama_cpp import Llama  # type: ignore
-
-            # Check for mmproj file - always search and update template
-            mmproj_file = ensure_mmproj_path(
-                ctx.to_dict(),
-                str(model_file.parent),
-            )
 
             if mmproj_file:
                 require_gguf_vision_device(device)
@@ -1324,12 +1324,6 @@ def load_model_with_backend(
         elif family == ModelFamily.LLAVA:
             # LLaVA vision models with mmproj
             from llama_cpp import Llama  # type: ignore
-
-            # Get mmproj file for vision support - always search and update template
-            mmproj_file = ensure_mmproj_path(
-                ctx.to_dict(),
-                str(model_file.parent),
-            )
 
             if not mmproj_file:
                 raise ValueError(

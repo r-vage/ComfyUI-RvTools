@@ -1,11 +1,11 @@
-import { app } from '../comfy/index.js';
+import { app, api } from '../comfy/index.js';
 import { showRvToolsToast } from '../shared/notifications.js';
 
 const SETTINGS_CATEGORY = ['RvTools', 'Configuration'];
 const TOKEN_MASK = '••••••••';
 
 async function updateConfig(values) {
-    const response = await fetch('/rvtools/llm/config/update', {
+    const response = await api.fetchApi('/rvtools/llm/config/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(values),
@@ -101,7 +101,7 @@ app.registerExtension({
             modelscope_token_configured: false,
         };
         try {
-            const response = await fetch('/rvtools/llm/config/all');
+            const response = await api.fetchApi('/rvtools/llm/config/all');
             if (!response.ok) throw new Error(`Configuration request failed (HTTP ${response.status}).`);
             config = { ...config, ...(await response.json()) };
         } catch (error) {

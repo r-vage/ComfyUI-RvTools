@@ -108,6 +108,29 @@ class LoadVideoEndpoints:
         async def video_upload(request):
             return await _upload_media(request, "video")
 
+        @routes.post("/rvtools/video_studio/upload")
+        async def studio_upload(request):
+            from ...core.video.studio_project import upload
+
+            denial = global_mutation_denial(request)
+            if denial is not None:
+                return denial
+            try:
+                data = await request.post()
+                field = data.get("file")
+                if not isinstance(field, web.FileField):
+                    raise ValueError("Missing Studio source.")
+                async with workers:
+                    path = await asyncio.to_thread(upload, data.get("directory"), data.get("kind"),
+                                                   field.filename, field.file)
+                return web.json_response({"file": path})
+            except web.HTTPRequestEntityTooLarge:
+                return web.json_response({"error": "File exceeds the server upload limit"}, status=413)
+            except ValueError as error:
+                return web.json_response({"error": str(error)}, status=400)
+            except OSError:
+                return web.json_response({"error": "Could not save this project source."}, status=500)
+
         @routes.get("/rvtools/load_video/list")
         async def video_list(request):
             source = request.query.get("type", "input")

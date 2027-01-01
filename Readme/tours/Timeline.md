@@ -4,6 +4,8 @@
 
 **Node previews**　[Timeline Creator](../panels/Timeline.md) · [Conditioning](../panels/Guidance.md) · [Saved runs](../panels/Runs.md)
 
+To render parts and compare takes in the same editor, follow [09 · Video Timeline Studio](VideoTimelineStudio.md).
+
 ## Play the first cut
 
 Open [timeline.json](../../workflows/timeline.json) and run once. Press **Play** below the player. **Expand** gives you a larger view of the same editor. The first run turns three title cards into a temporary six-second movie. No model is involved. The movie is silent until you add audio.

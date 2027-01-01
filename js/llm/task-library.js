@@ -89,6 +89,7 @@ export class TaskLibrary {
         const { params, spec, entry } = this.form;
         if (spec.kind !== 'loader' || !spec.fields.result_format || entry?.family === 'Florence') return null;
         const task = this.find(this.selected.at(-1)), value = params.result_format;
+        if (task?.raw_output) return { value: 'Text', label: 'Text', options: ['Text'] };
         const label = value === 'Task default' ? task?.result_format ?? value : value;
         return { value, label, options: task?.formats ?? ['Task default'] };
     }
@@ -200,7 +201,7 @@ export class TaskLibrary {
                     const title = element('span', '', task.name); label.title = issue || task.description;
                     const policy = task.handler === 'scene_transfer' ? 'Video or Frame Source required · Image optional'
                         : { required: 'Images required', optional: 'Images optional', none: 'Text only' }[task.input.images];
-                    title.append(element('small', 'rv-task-input-policy', policy));
+                    title.append(element('small', 'rv-task-input-policy', task.raw_output ? policy + ' · Raw output' : policy));
                     label.append(input, title); row.append(label);
                     if (selected && !detection) row.append(element('span', 'rv-task-step', String(ids.indexOf(task.id) + 1)));
                     const edit = button('Edit', `Edit ${task.name}`, () => this.edit(task.id)); edit.disabled = !!this.saving;
@@ -290,8 +291,11 @@ export class TaskLibrary {
                 }
                 if (local && !form.params.direct_system_prompt && document.activeElement !== local) local.value = data.system;
                 note.textContent = native ? 'Florence uses a protected task token and supports query text only for specific operations.'
+                    : data.raw_output ? 'Raw output returns the model’s answer as text. Prompt stages and format checks are off.'
                     : stages.childElementCount ? 'Saved stage messages are shown below. Runtime values stay in braces until generation.'
                     : 'The task supplies system instructions. Media inputs may add context at execution.';
+                if (!native && data.measure_framing)
+                    note.textContent += ' Measure framing can add a placement or crop estimate when local models find a clear subject.';
             } catch (error) { if (details.isConnected) note.textContent = error.message; }
         }
         details.ontoggle = () => { if (details.open) void update(); };
@@ -332,8 +336,9 @@ export class TaskLibrary {
         };
         bind('Task name', draft.name, value => { draft.name = value; });
         bind('Description', draft.description, value => { draft.description = value; });
-        if (draft.handler === 'magic_prompt') fields.append(element('div', 'rv-panel-note',
-            'Keep [brief], [caption] and [edit] on separate lines. Text uses the first two sections. References use the third.'));
+        const magicNote = element('div', 'rv-panel-note',
+            'Keep [brief], [caption] and [edit] on separate lines. Text uses the first two sections. References use the third.');
+        if (draft.handler === 'magic_prompt') fields.append(magicNote);
         if (!native) bind('System instructions', draft.instructions, value => { draft.instructions = value; }, true);
         bind(native ? 'Query template ({prompt})' : 'User template ({prompt})', draft.template, value => { draft.template = value; }, true);
         const stagePane = element('div', 'rv-panel-content');
@@ -354,9 +359,22 @@ export class TaskLibrary {
             image_story: 'Photo Series prompt list', image_narrative: 'Image Story prompt list',
             h3_story: 'H3 story clip list', h3_scene: 'H3 scene', h3_t2va: 'H3 text timeline', h3_i2va: 'H3 first-image timeline',
             h3_fl2va: 'H3 first/last-image timeline', h3_l2va: 'H3 last-image timeline', grounding: 'Grounding targets', region_caption: 'Detect objects', florence: 'Florence native task' };
-        let preferred;
+        let preferred, raw, rawNote, framing, framingGroup, framingNote;
         const updateFormats = () => {
             if (!preferred) return;
+            const supported = !['florence', 'grounding', 'region_caption'].includes(draft.handler);
+            raw.disabled = !supported;
+            if (!supported && draft.raw_output) draft.raw_output = false;
+            raw.checked = !!draft.raw_output;
+            rawNote.hidden = !raw.checked;
+            const measurable = draft.input.images === 'required' && ['chat', 'scene_motion', 'scene_transfer'].includes(draft.handler)
+                && !['builtin.ocr', 'builtin.appearance-description'].includes(draft.id);
+            framingGroup.hidden = !measurable;
+            framing.disabled = raw.checked || !measurable;
+            framing.checked = !!draft.measure_framing;
+            framingNote.hidden = !measurable || raw.checked;
+            magicNote.hidden = raw.checked || draft.handler !== 'magic_prompt';
+            preferred.disabled = raw.checked;
             const choices = this.catalog.result_formats?.[draft.handler] ?? ['Task default'];
             preferred.replaceChildren(...choices.filter(name => name !== 'Scene caption' || draft.input.images !== 'none')
                 .map(name => new Option(name, name)));
@@ -364,6 +382,34 @@ export class TaskLibrary {
             if (!preferred.value) preferred.value = draft.result_format = 'Task default';
         };
         if (!detection && !native) {
+            const label = element('label', 'rv-panel-field');
+            raw = element('input');
+            raw.type = 'checkbox';
+            raw.setAttribute('aria-label', 'Raw output');
+            label.append(element('span', '', 'Raw output'), raw);
+            rawNote = element('div', 'rv-panel-note',
+                'Use only the system instructions and user template. Return text without prompt stages, format retries or review. To get prose, remove any JSON instructions. Saved stages and format are kept.');
+            raw.onchange = () => {
+                dirty = true;
+                draft.raw_output = raw.checked;
+                updateFormats();
+                stages.refresh();
+            };
+            framingGroup = element('div');
+            const framingLabel = element('label', 'rv-panel-field');
+            framing = element('input');
+            framing.type = 'checkbox';
+            framing.setAttribute('aria-label', 'Measure framing');
+            framingLabel.append(element('span', '', 'Measure framing'), framing);
+            framingLabel.title = 'Uses local models/ultralytics/yolov10m.onnx for general subjects or InsightFace for tight side crops. No automatic downloads. Raw output skips measurement and keeps your choice.';
+            framingNote = element('div', 'rv-panel-note',
+                'Estimate subject size, placement and contact with frame edges from the image or the first frame of each window. The image stays unchanged. With this off or no local model, the task uses its instructions alone.');
+            framing.onchange = () => {
+                dirty = true;
+                draft.measure_framing = framing.checked;
+            };
+            framingGroup.append(framingLabel, framingNote);
+            fields.prepend(label, rawNote, framingGroup);
             preferred = bind('Preferred result format', draft.result_format, value => { draft.result_format = value; }, false, []);
             updateFormats();
         }
@@ -389,7 +435,7 @@ export class TaskLibrary {
                 await operation(() => !form.controller.disposed && this.picker?.open && request === this.editorRequest);
             } catch (error) { if (request === this.editorRequest) { status.textContent = error.message; status.className = 'rv-panel-error'; } }
             finally {
-                this.saving = false; controls.forEach(control => { control.disabled = false; }); this.refreshPicker();
+                this.saving = false; controls.forEach(control => { control.disabled = false; }); updateFormats(); this.refreshPicker();
             }
         };
         const save = action => mutate(async active => {

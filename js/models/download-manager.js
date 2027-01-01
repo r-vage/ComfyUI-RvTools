@@ -240,7 +240,7 @@ function formatBytes(value) {
 }
 
 function saveJSON(filename, value) {
-    const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(value)], { type: 'application/json' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = filename;
@@ -566,6 +566,7 @@ class DownloadManagerModal {
             this.categories = data.categories || [];
             this.categoryMap = new Map(this.categories.map(category => [category.id, category]));
             this.renderTable();
+            this.renderQueue();
         } catch (error) {
             if (this.backdrop === backdrop && backdrop?.isConnected) this.setStatus(error.message, 'error');
         }
@@ -609,19 +610,25 @@ class DownloadManagerModal {
         this.inspectButton.disabled = true;
         this.setStatus('Getting provider file list…');
         try {
+            const filters = this.filterPayload();
             const data = await request('/rvtools/models/download-manager/inspect', {
                 provider: this.provider,
                 locator: this.locator.value,
                 revision: this.provider === 'huggingface' ? this.revision.value : '',
                 page: 1,
                 page_size: PAGE_SIZE,
-                ...this.filterPayload(),
+                ...filters,
             });
             if (!current()) return;
             this.inspectionId = data.inspection_id;
             this.page = 1;
-            this.acceptPage(data);
             this.setStatus(`${data.inspection.label}: ${data.total} provider files inspected.`, 'success');
+            if (JSON.stringify(filters) !== JSON.stringify(this.filterPayload())) {
+                clearTimeout(this.searchTimer);
+                await this.loadPage();
+            } else {
+                this.acceptPage(data);
+            }
         } catch (error) {
             if (current()) this.setStatus(error.message, 'error');
         } finally {
@@ -681,8 +688,10 @@ class DownloadManagerModal {
     }
 
     returnCandidates() {
-        return this.returnTarget?.current() ? [...this.selected].filter(key =>
-            this.returnTarget.accepts(this.rowState.get(key)?.category)) : [];
+        return this.returnTarget?.current() ? [...this.selected].filter(key => {
+            const state = this.rowState.get(key);
+            return state && this.returnTarget.accepts(state.category, state.filename);
+        }) : [];
     }
 
     selectedReturnKey() {
@@ -833,7 +842,10 @@ class DownloadManagerModal {
         filename.type = 'text'; filename.value = state.filename;
         filename.setAttribute('aria-label', `Local filename for ${row.remote_path}`);
         filename.disabled = !row.supported;
-        filename.addEventListener('input', () => { state.filename = filename.value; });
+        filename.addEventListener('input', () => {
+            state.filename = filename.value || row.suggested_filename || row.remote_path.split('/').pop();
+        });
+        filename.addEventListener('change', () => { if (this.returnTarget) this.renderTable(); });
         filenameTd.appendChild(filename);
         const conflictTd = document.createElement('td');
         const conflict = selectInput(['skip', 'rename', 'overwrite']);
@@ -848,7 +860,7 @@ class DownloadManagerModal {
             const useTd = document.createElement('td'), use = document.createElement('input');
             use.type = 'radio'; use.name = 'rv-model-dlm-use-in-caller';
             use.checked = this.selectedReturnKey() === row.key;
-            use.disabled = !row.supported || !target.accepts(state.category);
+            use.disabled = !row.supported || !target.accepts(state.category, state.filename);
             use.setAttribute('aria-label', `Use ${row.remote_path} in ${target.label}`);
             use.addEventListener('change', () => {
                 this.returnKey = row.key; this.selected.add(row.key); this.renderTable();
@@ -865,7 +877,10 @@ class DownloadManagerModal {
         const current = () => generation === this.inspectionRequest && this.backdrop === backdrop && backdrop?.isConnected;
         const overrides = {};
         for (const [key, state] of this.rowState) {
-            if (this.isSelected(key)) overrides[key] = { ...state };
+            if (this.isSelected(key)) {
+                const root = this.destinationRoot(state);
+                overrides[key] = { ...state, root_identity: root?.identity };
+            }
         }
         const selection = { all_filtered: false, file_keys: [...this.selected] };
         const target = this.returnTarget?.current() && !this.returnTarget.bound ? this.returnTarget : null;
@@ -982,6 +997,10 @@ class DownloadManagerModal {
         });
     }
 
+    destinationRoot(destination) {
+        return this.categoryMap.get(destination?.category)?.roots?.find(item => item.id === destination.root_id);
+    }
+
     renderQueue() {
         if (!this.queueBody || this.queueBody.parentNode !== this.queueTable) {
             this.queueRows.clear();
@@ -1053,7 +1072,14 @@ class DownloadManagerModal {
         row.selected.setAttribute('aria-label', `Select queue job ${job.destination?.filename}`);
         text(row.file, job.destination?.filename || 'Unknown');
         text(row.provider, job.provider_identity?.provider || 'Unknown');
-        text(row.destination, `${job.destination?.category || ''} / ${job.destination?.relative_path || ''}`);
+        const { category, root_id, relative_path } = job.destination || {};
+        const root = this.destinationRoot(job.destination);
+        const changed = root?.identity && root.identity !== job.root_identity;
+        const folder = root?.label || root_id || 'Unknown folder';
+        const policy = job.conflict_policy || 'skip';
+        const warning = changed ? 'Unconfirmed folder · ' : '';
+        text(row.destination, `${warning}${category || ''} / ${folder} / ${relative_path || ''} · ${policy}`);
+        row.destination.title = row.destination.textContent;
         let stateLabel = job.state;
         if (job.state === 'completed' && job.conflict_result === 'skipped-existing') {
             stateLabel = unverified ? 'Skipped · existing file differs from source' : 'Skipped · existing file matches source';
@@ -1064,7 +1090,9 @@ class DownloadManagerModal {
             const completedAt = Date.parse(job.completed_at);
             if (Number.isFinite(completedAt)) stateLabel += ` · ${completionDateFormat.format(completedAt)}`;
         }
-        const partial = job.has_partial ? ` — ${formatBytes(job.partial_bytes)} partial retained` : '';
+        const recover = !changed && job.legacy_partial;
+        const partial = recover ? ` — ${formatBytes(job.partial_bytes)} unmarked partial. Recover only if it belongs to this download.`
+            : job.has_partial ? ` — ${formatBytes(job.partial_bytes)} partial retained` : '';
         text(row.state, `${stateLabel}${job.error ? ` — ${job.error}` : ''}${partial}`);
         const percent = job.progress?.percent || 0;
         if (row.progress.value !== percent) row.progress.value = percent;
@@ -1073,21 +1101,30 @@ class DownloadManagerModal {
         text(row.hash, job.local_sha256 ? `${job.local_sha256.slice(0, 12)}…` : '—');
         row.hash.title = job.local_sha256 || '';
         const canCancel = ['queued', 'transferring'].includes(job.state);
-        const canRetry = ['failed', 'cancelled'].includes(job.state);
+        const canRetry = !changed && !recover && ['failed', 'cancelled'].includes(job.state);
         const canDiscard = canRetry && !!job.has_partial;
-        const actionKey = `${canCancel}/${canRetry}/${canDiscard}`;
+        const canConfirm = ['ready', 'failed', 'cancelled'].includes(job.state) ||
+            (job.state === 'completed' && job.provider_verified === true);
+        const confirmRoot = changed && canConfirm ? root.identity : '';
+        const actionKey = `${canCancel}/${canRetry}/${canDiscard}/${confirmRoot}/${recover}`;
         if (row.actionKey !== actionKey) {
             row.actions.replaceChildren();
+            if (confirmRoot) {
+                row.actions.appendChild(button('Confirm folder', () =>
+                    this.queueAction('confirm-folder', job.uuid, {root_identity: confirmRoot})));
+            }
             if (canCancel) row.actions.appendChild(button('Cancel', () => this.queueAction('cancel', job.uuid)));
+            if (recover) row.actions.appendChild(button('Recover partial', () =>
+                this.queueAction('recover-partial', job.uuid, {legacy_partial: recover})));
             if (canRetry) row.actions.appendChild(button('Retry', () => this.queueAction('retry', job.uuid)));
             if (canDiscard) row.actions.appendChild(button('Delete Partial', () => this.queueAction('discard-partial', job.uuid)));
             row.actionKey = actionKey;
         }
     }
 
-    async queueAction(action, jobUuid) {
+    async queueAction(action, jobUuid, options = {}) {
         try {
-            const data = await request(`/rvtools/models/download-manager/queue/${action}`, { job_uuid: jobUuid });
+            const data = await request(`/rvtools/models/download-manager/queue/${action}`, { job_uuid: jobUuid, ...options });
             if (action === 'discard-partial') {
                 this.setStatus(
                     data.removed_bytes
@@ -1114,7 +1151,10 @@ class DownloadManagerModal {
         const removable = new Set(['ready', 'completed', 'failed', 'cancelled']);
         this.selectAllQueueButton.disabled = !this.jobs.length || selected.length === this.jobs.length;
         this.deselectAllQueueButton.disabled = !selected.length;
-        this.startSelectedButton.disabled = !selected.length || selected.some(job => !startable.has(job.state));
+        this.startSelectedButton.disabled = !selected.length || selected.some(job => {
+            const root = this.destinationRoot(job.destination);
+            return !startable.has(job.state) || job.legacy_partial || (root?.identity && root.identity !== job.root_identity);
+        });
         this.removeSelectedButton.disabled = !selected.length || selected.some(
             job => !removable.has(job.state) || job.has_partial,
         );
@@ -1125,7 +1165,7 @@ class DownloadManagerModal {
         if (!ids.length) return;
         try {
             const data = await request(`/rvtools/models/download-manager/queue/${action}`, { job_ids: ids });
-            this.selectedJobs.clear();
+            for (const id of ids) this.selectedJobs.delete(id);
             const count = action === 'start' ? data.jobs?.length || 0 : data.removed_job_ids?.length || 0;
             this.setStatus(
                 action === 'start'

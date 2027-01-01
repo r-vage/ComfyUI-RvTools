@@ -97,6 +97,10 @@ def image_limits(instance):
 
 def resize_frame(frame, instance, max_side):
     """Resize one frame before batching. Zero retains automatic model sizing."""
+    return _resize_frame(frame, image_limits(instance), max_side)
+
+
+def _resize_frame(frame, limits, max_side):
     if type(max_side) is not int or max_side < 0:
         raise ValueError("Longest side must be a nonnegative integer")
     if isinstance(frame, torch.Tensor):
@@ -109,13 +113,21 @@ def resize_frame(frame, instance, max_side):
     height, width = frame.shape[:2]
     if min(width, height) < 1:
         raise ValueError("Frames must have nonempty dimensions")
-    maximum, factor, minimum, fixed_side = image_limits(instance)
+    maximum, factor, minimum, fixed_side = limits
     if max_side and fixed_side > max_side:
         raise ValueError(f"This processor requires {fixed_side}px images; Longest side {max_side} is too small")
     scale = min(1.0, sqrt(maximum / (width * height)), max_side / max(width, height) if max_side else 1.0)
     new_w, new_h = max(1, int(width * scale)), max(1, int(height * scale))
     if max_side and factor > 1:
         new_w, new_h = (new_w // factor) * factor, (new_h // factor) * factor
+        # Match the short side to the actual patch-aligned long side. Flooring
+        # both independently can squeeze a 718 x 1280 portrait to 256 x 512.
+        if min(new_w, new_h) >= factor:
+            long_side = max(new_w, new_h)
+            ideal = long_side * min(width, height) / max(width, height)
+            limit = min(min(width, height), maximum // long_side) // factor
+            short_side = max(1, min(round(ideal / factor), limit)) * factor
+            new_w, new_h = (short_side, long_side) if width < height else (long_side, short_side)
         if min(new_w, new_h) < factor or new_w * new_h < minimum:
             raise ValueError(
                 "Longest side is too small for this model's minimum image/patch size; increase it or use 0"
@@ -126,14 +138,23 @@ def resize_frame(frame, instance, max_side):
     return torch.from_numpy(np.array(frame, copy=True)).float().div_(255)
 
 
+def image_preparer(instance, max_side):
+    """Snapshot processor limits on the execution thread before preparing CPU images."""
+    limits = image_limits(instance) if max_side else None
+
+    def prepare(image):
+        if image is None or limits is None:
+            return image
+        batch = image.unsqueeze(0) if image.ndim == 3 else image
+        if len(batch) == 1:
+            return _resize_frame(batch[0], limits, max_side).unsqueeze(0)
+        return torch.stack([_resize_frame(frame, limits, max_side) for frame in batch])
+
+    return prepare
+
+
 def prepare_images(image, instance, max_side):
-    if image is None:
-        return None
-    # Preserve automatic processing and ordinary output passthrough.
-    if not max_side:
-        return image
-    batch = image.unsqueeze(0) if image.ndim == 3 else image
-    return torch.stack([resize_frame(frame, instance, max_side) for frame in batch])
+    return image_preparer(instance, max_side)(image)
 
 
 def validate_source(source):
@@ -146,11 +167,13 @@ def validate_source(source):
     return count
 
 
-def materialize_source(source, instance, max_side, every_nth=1):
+def iter_source_frames(source, instance, max_side, every_nth=1):
+    """Yield resized HWC frames and release the source on completion or early close."""
     declared_count = validate_source(source)
     selected = set(sampled_positions(declared_count, every_nth))
+    limits = image_limits(instance)
     iterator = iter(source.iter_frames())
-    frames = []
+    shape = None
     count = 0
     try:
         for index, frame in enumerate(iterator):
@@ -158,13 +181,18 @@ def materialize_source(source, instance, max_side, every_nth=1):
                 raise ValueError("Frame source yielded more frames than declared")
             count += 1
             if index in selected:
-                frames.append(resize_frame(frame, instance, max_side))
+                resized = _resize_frame(frame, limits, max_side)
+                if shape is not None and resized.shape != shape:
+                    raise ValueError("Frame source images must have matching dimensions")
+                shape = resized.shape
+                yield resized
     finally:
         close = getattr(iterator, "close", None)
         if close:
             close()
     if count != declared_count:
         raise ValueError("Frame source yielded fewer frames than declared")
-    if len({tuple(frame.shape) for frame in frames}) != 1:
-        raise ValueError("Frame source images must have matching dimensions")
-    return torch.stack(frames)
+
+
+def materialize_source(source, instance, max_side, every_nth=1):
+    return torch.stack(list(iter_source_frames(source, instance, max_side, every_nth)))

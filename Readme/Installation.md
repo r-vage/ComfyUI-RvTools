@@ -10,6 +10,7 @@
 | [Describe or detect](tours/Vision.md) | Florence-2-large-ft. First use can download it to `models/LLM/`. |
 | [Make a photo series](tours/CharacterStudio.md#try-three-shots) | Bring a portrait and an outfit. For rendering, choose Qwen Image 2.1, a compatible text encoder and VAE in Smart Model Loader. |
 | [Preview a cut in Timeline Creator](tours/Timeline.md) | [timeline.json](../workflows/timeline.json) supplies three title cards. Play the six-second cut without model weights. Add your own recording for sound. |
+| [Compare takes in Video Timeline Studio](tours/VideoTimelineStudio.md) | Use the [lighthouse picture](images/lighthouse.webp) and three prompts for a model-free preview. To render, choose a [supported family](tours/VideoTimelineStudio.md#choose-a-render-family) and its matching models. |
 | [Transcribe audio](Lyric_Captions.md#setup) | Manually place the five verified Whisper large-v3 files in `models/whisper/large-v3/` (about 3.1 GB). |
 | [Compare word timing](Lyric_Captions.md#optional-qwen3-word-timing) | The optional Qwen3 ForcedAligner downloads on first use (about 1.85 GB). |
 

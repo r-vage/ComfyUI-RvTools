@@ -97,9 +97,10 @@ def description_thinking_budget(clip, architecture, task_name, max_tokens, *, pr
     previous = vars(decoder).get("sample_token")
     decoder.sample_token = partial(state.sample, original)
     try:
-        # Speculative MTP bypasses sample_token; use the ordinary cached decoder
-        # for this bounded request. No weights, shared classes or KV state change.
-        yield {"mtp": False} if getattr(decoder, "mtp", None) is not None else {}
+        # Count only committed tokens. MTP can skip sample_token and DFlash
+        # can call it with a batch of unverified candidates.
+        speculative = getattr(decoder, "mtp", None) is not None or getattr(decoder, "dflash", None) is not None
+        yield {"mtp": False} if speculative else {}
     finally:
         if had_override:
             decoder.sample_token = previous

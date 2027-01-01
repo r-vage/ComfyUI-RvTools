@@ -228,12 +228,17 @@ def run_revision(path, manifest=None):
 
 
 def load_video_run(path):
+    return load_manifest(manifest_path(path))
+
+
+def load_manifest(manifest_file, value=None):
+    """Validate the saved files for an active cut or an in-memory selection of takes."""
     from .frame_timeline import FrameChunk, FrameTimeline
 
-    manifest_file = manifest_path(path)
     if not manifest_file.is_file():
         raise ValueError("Select a saved run.json or its folder. Loose frame chunks need an ordered manifest.")
-    value = read_json_object(manifest_file)
+    if value is None:
+        value = read_json_object(manifest_file)
     if (value.get("format") != "eclipse_video_run" or value.get("version") != 1
             or value.get("kind") not in ("frames", "clips")):
         raise ValueError("Unsupported saved video run format.")

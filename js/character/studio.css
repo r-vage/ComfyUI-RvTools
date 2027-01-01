@@ -10,3 +10,12 @@ dialog.rv-studio-layout {
 }
 dialog.rv-studio-layout::backdrop { background:var(--rv-backdrop); }
 dialog.rv-studio-layout .rv-studio-lab { height:100%; }
+
+.rv-studio > .rv-studio-lab > .shell {
+    &.rv-canvas-panning { cursor:grabbing; }
+    .row > .grow:empty { align-self:stretch; }
+    .row > .grow, .bottom, .settings, .gallery, .review, .contact { cursor:grab; }
+    .settings :is(label,.rv-panel-note,.muted,.stats), .stage > :is(img,.cs-empty),
+    .caption > span:not(.heading), .review .muted { cursor:auto; }
+    .settings summary { user-select:none; }
+}

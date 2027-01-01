@@ -8,6 +8,13 @@ Bring a short video of your own. For a first check, keep the same frame rate fro
 
 For a saved workflow with either retired loader, [scan the JSON with Workflow Migrator](../Workflows.md#what-gets-converted) before opening it. For a new graph, the editor goes between two `pipe` links as shown below. Both **Inputs** and **Outputs** are in **RvTools → Pipe**.
 
+In both loaders, the filmstrip and **Blend** tab show the complete source at its original aspect ratio. Portraits and squares use the full slot height, with the filename and inclusion controls alongside. Changing the output crop keeps those thumbnails intact.
+
+| [Load Video · Blend](#load-video-pipe) | [Load Image Timeline · Blend](#load-image-timeline-pipe) |
+|:---|:---|
+| [![A wide ferry clip precedes a portrait lighthouse clip. Both source frames fit in the two previews.](../images/playlist.webp)](../images/playlist.webp) | [![A portrait ferry still and a wide lighthouse still in Blend. The main player shows the uncropped portrait.](../images/controls/load-image-timeline-blend.webp)](../images/controls/load-image-timeline-blend.webp) |
+| Use **Build joined preview** to check the output fit, timing and sound. | Switch from **Source** to **Crop guide** or **Output** to check the selected frame. **Review output** shows the included stills in order. |
+
 ## Load Video
 
 **Load Video Inputs → Load Video (Pipe) → Load Video Outputs**
@@ -25,7 +32,9 @@ For a saved workflow with either retired loader, [scan the JSON with Workflow Mi
 
 ### Load Video (Pipe)
 
-[![Clip 02 starts at frame 12 and plays for 72 frames. Clip 03 is a layer attached to 02.](../images/controls/load-video.webp)](../images/controls/load-video.webp)
+[![Portrait clip 02 starts at frame 12 and plays for 72 frames. Clip 03 is a layer attached to 02. The playlist also shows wide clips and a square clip.](../images/controls/load-video.webp)](../images/controls/load-video.webp)
+
+The lighthouse clip is **304 × 540**. The space beside it belongs to the **Source** player. Check **Joined** to see how the output settings frame it alongside the wide opening clip.
 
 1. Drop videos on the editor or click **+ Video**, then **Choose media**. The blue outline selects a slot to edit. A green check includes it in the result. Drag thumbnails to reorder.
 2. Scrub or step through **Source**, then click **Set start here**. A **Load cap** of zero keeps the rest of the clip. **Preview trim** checks the selected clip with its attached overlays. The source frame counter is approximate for variable frame rates.
@@ -50,7 +59,9 @@ For a saved workflow with either retired loader, [scan the JSON with Workflow Mi
 
 ### Load Image Timeline (Pipe)
 
-[![Five stills with the second crop guide open and the fourth image excluded](../images/load-image-timeline.webp)](../images/load-image-timeline.webp)
+[![Five stills in their original proportions. A square crop guide frames the left side of image 02 and image 04 is excluded.](../images/load-image-timeline.webp)](../images/load-image-timeline.webp)
+
+In the example, the thumbnail for **02** still shows the lighthouse and the sun. The square **Crop guide** keeps the lighthouse and leaves the sun outside the output. Use **Pad** to retain the whole source inside the square.
 
 1. Drop stills on the filmstrip to append them. Drop a still on the preview to replace the current one. Use the blue selection to edit and the green checks to choose the output.
 2. Set **Canvas** locally or supply width and height through **Inputs**. With both values at zero, the first included image sets the dimensions. **Resolve inputs** runs the loader and its dependencies. **Update previews** refreshes unconnected images locally.

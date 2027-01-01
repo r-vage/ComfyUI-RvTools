@@ -10,7 +10,7 @@ import { previewPanel } from './creator-preview.js';
 import { timeline } from './creator-tracks.js';
 
 const modes = {manual:'Manual', video:'From video', audio:'From audio', story:'Story'};
-const pages = {
+export const pages = {
     Project: {
         Direction: 'Manual · From video · From audio · Story · Global direction · Global sound · Story brief · Ordered prompts',
         Build: 'Default duration · Target shots · Build timeline · Detect scenes',
@@ -165,11 +165,11 @@ export function collapse(form) {
     syncExpand(form);
 }
 
-function expand(form) {
+export function expand(form) {
     if (form.dialog) return collapse(form);
     form.sizes.close();
     const dialog = form.dialog = el('dialog', 'ct-expanded');
-    dialog.setAttribute('aria-label', 'Expanded Video Timeline Creator');
+    dialog.setAttribute('aria-label', form.config.studio ? 'Expanded Video Timeline Studio' : 'Expanded Video Timeline Creator');
     dialog.onclose = () => { if (form.dialog === dialog) collapse(form); };
     dialog.onwheel = event => event.stopPropagation();
     dialog.onclick = event => { if (event.target === dialog) collapse(form); };
@@ -233,15 +233,26 @@ function footer(form) {
     return bar;
 }
 
-function project(form, page) {
+export function timelineSource(form) {
+    const c = form.config;
+    const tips = c.studio ? { ...modeTips,
+        story: 'Set the shot length and target below. Write the brief and optional list in Prompts → Global direction.' } : modeTips;
+    const modesBar = row(...Object.entries(modes).map(([id, name]) =>
+        toggle(name, c.mode === id, () => form.edit(() => { c.mode = id; c.explicit_mode = true; }), tips[id])));
+    modesBar.classList.add('ct-modes');
+    return card('Timeline source', modesBar, el('span','ct-hint',tips[c.mode]));
+}
+
+export function sharedDirections(form) {
+    const c = form.config;
+    return card('Shared prompts', form.text(c,'direction','Global direction','Shared camera, style or subject…'),
+        form.text(c,'sound','Global sound','Ambience, dialogue or effects…'));
+}
+
+export function project(form, page) {
     const c = form.config;
     if (page === 'Direction') {
-        const modesBar = row(...Object.entries(modes).map(([id, name]) =>
-            toggle(name, c.mode === id, () => form.edit(() => { c.mode = id; c.explicit_mode = true; }), modeTips[id])));
-        modesBar.classList.add('ct-modes');
-        const items = [card('Timeline source', modesBar, el('span','ct-hint',modeTips[c.mode])),
-            card('Shared prompts', form.text(c,'direction','Global direction','Shared camera, style or subject…'),
-                form.text(c,'sound','Global sound','Ambience, dialogue or effects…'))];
+        const items = [timelineSource(form), sharedDirections(form)];
         if (c.mode === 'story') items.push(card('Story', form.text(c,'brief','Story brief'),
             form.text(c,'storyboard','Ordered prompts','One shot per line'),
             el('span','ct-hint','Click Build timeline before using Smart LM. Each line becomes a shot prompt.'),
@@ -249,7 +260,8 @@ function project(form, page) {
         return [...items, form.link('Project','Build','Build options →')];
     }
     if (page === 'Build') return [
-        card('Build · ' + modes[c.mode], form.number(c,'duration','Default (s)', .01), form.number(c,'count','Target shots',1,1,4096),
+        card('Build · ' + modes[c.mode], form.number(c,'duration','Default (s)', .01, .001),
+            form.number(c,'count','Target shots', c.studio || c.count === -1 ? -1 : 1, 1, 4096),
             row(buildButton(form), form.detectButton())),
         card('Other settings', form.link('Timing','Detection','Scene detection'), form.link('Timing','Audio','Timing and audio'),
             form.link('Shots','Smart LM','Smart LM setup and batch actions')),
@@ -263,7 +275,7 @@ function project(form, page) {
         form.link('Render','Parts','Inspect render parts →')];
 }
 
-function fields(form, tab, page) {
+export function fields(form, tab, page) {
     if (tab === 'Project') return project(form, page);
     if (tab === 'Timing') return form.timing(page);
     if (tab === 'Shots') return form.inspector(page);
@@ -280,6 +292,7 @@ function fields(form, tab, page) {
 }
 
 export function showPage(form) {
+    form.textSizes.disconnect();
     const {body, tab, active} = form;
     const pagesHere = Object.keys(pages[tab]).filter(page => available(form, page));
     if (!pagesHere.includes(active[tab])) active[tab] = pagesHere[0];

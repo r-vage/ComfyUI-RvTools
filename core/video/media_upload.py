@@ -126,7 +126,7 @@ def _write_new(root: Path, filename: str, source: BinaryIO, size: int) -> str:
         return name
 
 
-def save_input_media(input_dir: str | Path, filename: str, source: BinaryIO) -> tuple[str, bool]:
+def save_input_media(input_dir: str | Path, filename: str, source: BinaryIO, *, organize=True) -> tuple[str, bool]:
     """Return the input-relative path and whether the file already existed."""
     if not valid_upload_name(filename):
         raise ValueError("Invalid filename")
@@ -134,7 +134,7 @@ def save_input_media(input_dir: str | Path, filename: str, source: BinaryIO) -> 
     if not size:
         raise ValueError("Empty file")
     root = Path(input_dir).resolve(strict=True)
-    target = root / media_subfolder(filename)
+    target = root / media_subfolder(filename) if organize else root
     # Run in a worker. Simultaneous drops must not see each other's partial files.
     with _UPLOAD_LOCK:
         for candidate in _candidates(root, target, filename):

@@ -2,10 +2,8 @@
 
 import gc
 import json
-import os
 import re
 import time
-import uuid
 from functools import partial
 
 import torch  # type: ignore
@@ -28,6 +26,7 @@ from .h3_completion import complete as complete_h3
 from .h3_story import StoryClipPrompt, story_visual, video_chain_prompt, write_story, write_video_paragraph
 from .image_inputs import (
     group_images,
+    iter_source_frames,
     materialize_source,
     passthrough_images,
     prepare_images,
@@ -38,6 +37,7 @@ from .image_inputs import (
     validate_source,
 )
 from .lifecycle import register_execution_cleanup, with_execution_cleanup
+from .vision_inputs import disk_images, ordered_images, server_images, vision_batches
 from .lm_io import RESULT_TYPE, LMResult, StoryboardTiming, effective_format
 from .loader_base import load_model_with_backend
 from .lyric_storyboard import write_lyric_storyboard
@@ -54,11 +54,13 @@ from .music3 import resolve_source as resolve_music3_source
 from .panel_configuration import LanguagePanel
 from .result_formats import DEFAULT, MODES, as_text, resolve
 from .result_review import review, unusable
-from .scene_camera import reconcile_camera_response
+from .scene_camera import framing_sessions, reconcile_camera_response
 from .scene_motion import (
     SCENE_TASK_MODES,
     attach_input_evidence,
     black_scene_observation,
+    clean_motion_fields,
+    complete_scene_draft,
     filter_scene_images,
     observation_request,
     parse_scene_response,
@@ -69,7 +71,7 @@ from .scene_motion import (
     scene_request_prompt,
     tag_scene_description,
 )
-from .sequence_analysis import analyze_sequence, attach_sequence_evidence, direct_scene_camera
+from .sequence_analysis import analyze_sequence, attach_sequence_evidence, direct_scene_camera, framing_prompt
 from .settings_controls import settings_fields
 from .song import active_source, generate_song, normalize_lyric_sheet
 from .tag_output import clean_tag_output
@@ -98,10 +100,7 @@ _FAMILY_TF_MAP = {
     "VLM": "LLaVA",
 }
 
-# Docker backends (need temp image files for vision)
-_DOCKER_BACKENDS = {"vllm", "sglang", "ollama", "llamacpp"}
-
-from .prompt_flow import user_message, with_prompt_flow
+from .prompt_flow import raw_answer, user_message, with_prompt_flow
 from .task_library import get_task, handler, task_references, task_scope, validate_plan
 from .task_operations import IMAGE_PROMPT_HANDLERS
 from .task_stages import render as render_stage
@@ -181,79 +180,6 @@ def _align_execution_inputs(user_prompts, flat_images):
     return prompts_aligned, images_aligned
 
 
-def _get_temp_image_path(suffix: str = ".jpg") -> str:
-    # Temp file in ComfyUI/temp (cleaned on restart).
-    import folder_paths  # type: ignore
-
-    temp_dir = folder_paths.get_temp_directory()
-    return os.path.join(temp_dir, f"rvtools_llm_temp_{uuid.uuid4().hex}{suffix}")
-
-
-def _tensor_to_temp_jpegs(input_image, max_pixels: int = 0, frame_count: int = 0):
-    # Convert ComfyUI image tensor [B,H,W,C] or list of tensors to temp JPEG files.
-    # When frame_count > 0 and the batch exceeds it, keep the LAST frame_count
-    # frames (preserves the most recent context for chained / video workflows).
-    # Returns (image_paths, original_size, resized_size).
-    from ..detection.vlm_detection import smart_resize_for_vlm, tensor_to_pil
-
-    image_paths = []
-    original_size = None
-    resized_size = None
-
-    def _process(frame):
-        nonlocal original_size, resized_size
-        img = tensor_to_pil(frame)
-        if img is None:
-            raise ValueError("Failed to convert image tensor to PIL Image")
-        if original_size is None:
-            original_size = (img.width, img.height)
-        if max_pixels > 0:
-            img, _ = smart_resize_for_vlm(img, max_pixels=max_pixels)
-        if resized_size is None:
-            resized_size = (img.width, img.height)
-        path = _get_temp_image_path()
-        img.save(path, "JPEG", quality=95)
-        image_paths.append(path)
-
-    # Flatten any combination of list, tuple, or batched tensors to a list of individual 3D tensors
-    flat_frames = []
-    if isinstance(input_image, (list, tuple)):
-        for item in input_image:
-            if isinstance(item, torch.Tensor):
-                if item.dim() == 3:
-                    flat_frames.append(item)
-                elif item.dim() == 4:
-                    for j in range(item.shape[0]):
-                        flat_frames.append(item[j])
-    elif isinstance(input_image, torch.Tensor):
-        if input_image.dim() == 3:
-            flat_frames.append(input_image)
-        elif input_image.dim() == 4:
-            for j in range(input_image.shape[0]):
-                flat_frames.append(input_image[j])
-
-    if flat_frames:
-        total = len(flat_frames)
-        start = max(0, total - frame_count) if frame_count and frame_count > 0 else 0
-        for i in range(start, total):
-            _process(flat_frames[i])
-
-    return (
-        image_paths,
-        original_size or (0, 0),
-        resized_size or original_size or (0, 0),
-    )
-
-
-def _cleanup_temp_files(paths):
-    if paths:
-        for p in paths:
-            try:
-                os.remove(p)
-            except Exception:
-                pass
-
-
 # ============================================================================
 # Prompt Building
 # ============================================================================
@@ -271,7 +197,16 @@ def _build_vlm_prompt(task_name, user_prompt, input_image, *, family="Qwen"):
     is_text_only = input_image is None
     if task.needs_image and is_text_only and logical_count is None:
         raise ValueError(f"{task.name} requires images or disk frames.")
-    return get_system_prompt(task_name), user_prompt or "", is_text_only
+    system = get_system_prompt(task_name)
+    # Sequence windows already measured their original first image before grid packing.
+    if (
+        task.handler == "chat" and task.measure_framing and not observing.get()
+        and logical_count is None and isinstance(input_image, torch.Tensor) and len(input_image)
+        and system == task.definition["instructions"]
+    ):
+        first = input_image[0] if input_image.ndim == 4 else input_image
+        user_prompt = framing_prompt(user_prompt, first, task, opening=_image_frame_count(input_image) > 1)
+    return system, user_prompt or "", is_text_only
 
 
 def _h3_has_opening_text(visual):
@@ -407,12 +342,12 @@ def _dispatch_generate(
         llm_mode = music_source.training_key
     is_vision = input_image is not None and not is_text_only_task
     vision_task = task_name if is_vision and not llm_mode else None
-    image_paths = None
-    original_size = resized_size = None
     raw_output = None
     data = {}
 
-    try:
+    with server_images(instance, input_image if is_vision else None, frame_count) as (
+        image_paths, original_size, resized_size
+    ):
         if getattr(instance, "is_comfyui", False):
             from .backend_comfyui import generate_comfyui
 
@@ -450,14 +385,6 @@ def _dispatch_generate(
                 from .backend_vllm_native import generate_vllm
             else:
                 from .backend_vllm_docker import generate_vllm
-            if is_vision:
-                from ..detection.vlm_detection import get_max_pixels_for_model_type
-
-                image_paths, original_size, resized_size = _tensor_to_temp_jpegs(
-                    input_image,
-                    max_pixels=get_max_pixels_for_model_type(getattr(instance, "model_type", None)),
-                    frame_count=frame_count,
-                )
             kw = dict(
                 smart_lm_instance=instance,
                 prompt=prompt,
@@ -484,14 +411,6 @@ def _dispatch_generate(
         elif hasattr(instance, "is_sglang") and instance.is_sglang:
             from .backend_sglang_docker import generate_sglang
 
-            if is_vision:
-                from ..detection.vlm_detection import get_max_pixels_for_model_type
-
-                image_paths, original_size, resized_size = _tensor_to_temp_jpegs(
-                    input_image,
-                    max_pixels=get_max_pixels_for_model_type(getattr(instance, "model_type", None)),
-                    frame_count=frame_count,
-                )
             kw = dict(
                 smart_lm_instance=instance,
                 prompt=prompt,
@@ -518,14 +437,6 @@ def _dispatch_generate(
         elif hasattr(instance, "is_ollama") and instance.is_ollama:
             from .backend_ollama_docker import generate_ollama
 
-            if is_vision:
-                from ..detection.vlm_detection import get_max_pixels_for_model_type
-
-                image_paths, original_size, resized_size = _tensor_to_temp_jpegs(
-                    input_image,
-                    max_pixels=get_max_pixels_for_model_type(getattr(instance, "model_type", None)),
-                    frame_count=frame_count,
-                )
             kw = dict(
                 smart_lm_instance=instance,
                 prompt=prompt,
@@ -555,14 +466,6 @@ def _dispatch_generate(
         elif hasattr(instance, "is_llamacpp_docker") and instance.is_llamacpp_docker:
             from .backend_llamacpp_docker import generate_llamacpp
 
-            if is_vision:
-                from ..detection.vlm_detection import get_max_pixels_for_model_type
-
-                image_paths, original_size, resized_size = _tensor_to_temp_jpegs(
-                    input_image,
-                    max_pixels=get_max_pixels_for_model_type(getattr(instance, "model_type", None)),
-                    frame_count=frame_count,
-                )
             kw = dict(
                 smart_lm_instance=instance,
                 prompt=prompt,
@@ -660,9 +563,14 @@ def _dispatch_generate(
                 kw["instruction_template"] = ""
             result, data = generate_transformers(**kw)
             raw_output = data.get("raw_output", result) if data else result
-    finally:
-        _cleanup_temp_files(image_paths)
 
+    # Some backends return a separately formatted result and the original reply.
+    if raw_answer.get() and isinstance(raw_output, str) and raw_output != result:
+        from .common import final_answer
+
+        result = raw_output = final_answer(raw_output)
+        if data and "raw_output" in data:
+            data = {**data, "raw_output": result}
     return result, raw_output, data, original_size, resized_size
 
 
@@ -782,7 +690,7 @@ def _generate_for_family(
             raise ValueError("LLM requires a prompt. Use Smart LM Prompt Pipe or type in the loader's Prompt field.")
 
         # Replace underscores for tag conversion tasks
-        if handler(task_name) in {"tags_to_text", "text_to_tags"}:
+        if handler(task_name) in {"tags_to_text", "text_to_tags"} and not get_task(task_name).raw_output:
             text_content = text_content.replace("_", " ")
 
         llm_mode = task_name.lower().replace(" ", "_")
@@ -838,6 +746,8 @@ def _generate_with_task_contract(
     photo_profile=None,
 ):
     """Apply output contracts and cleanup to first and chained generations."""
+    if get_task(task_name).raw_output:
+        return generate()
     behavior = handler(task_name)
     if get_h3_mode(task_name) is not None:
         return _complete_h3_prompt(task_name, generate, user_prompt, 0)
@@ -872,11 +782,33 @@ def _generate_with_task_contract(
     if task_name in SCENE_TASK_MODES:
         expected = scene_context_ids(user_prompt)
         base = get_system_prompt(task_name)
+        motion_task = behavior in ("scene_motion", "scene_transfer")
         issue = None
         accepted = {}
+        proposed = {}
+        automatic_target = None
         partial = None
 
-        def assemble(raw, *, edited=False, ignore=False):
+        def finish_draft(kept, *, edited=False, ignore=False, final=False):
+            nonlocal automatic_target
+            # Compare retries with the original model wording. A later reply
+            # can supply the framing or copy a still unframed performance.
+            draft = kept.copy()
+            if (
+                edited and automatic_target and draft.get("target_prompt") == automatic_target
+                and draft.get("performance_prompt", "").strip()
+            ):
+                draft.pop("target_prompt")
+                final = True
+            generated = complete_scene_draft(
+                draft, target_traits, ignore=ignore, final=final, edited=edited,
+                motion_task=motion_task,
+            )
+            if not edited:
+                automatic_target = generated
+            return draft
+
+        def assemble(raw, *, edited=False, ignore=False, final=False):
             try:
                 fields = parse_scene_response(raw)
             except ValueError:
@@ -893,6 +825,8 @@ def _generate_with_task_contract(
             fields.pop("target_image_key", None)
             if not target_traits:
                 fields.pop("target_prompt", None)
+            if motion_task and not edited:
+                clean_motion_fields(fields)
             kept = {} if edited else accepted
             # Keep the optional audit in its original form, including list replies flagged for review.
             if SCENE_TASK_MODES[task_name] == "full" and "appearance" in fields:
@@ -911,6 +845,8 @@ def _generate_with_task_contract(
                 if isinstance(fields.get(key), str) and (ignore or not unusable(fields[key])):
                     kept.setdefault(key, fields[key])
                 else:
+                    if not edited and isinstance(fields.get(key), str) and fields[key].strip():
+                        proposed[key] = fields[key]
                     fields.pop(key, None)
             for key in ("actions", "gaze_expression", "uncertainties"):
                 if isinstance(fields.get(key), list) and all(
@@ -918,12 +854,16 @@ def _generate_with_task_contract(
                 ):
                     kept.setdefault(key, fields[key])
                 else:
+                    if not edited and isinstance(fields.get(key), list) and all(isinstance(s, str) for s in fields[key]):
+                        proposed[key] = fields[key]
                     fields.pop(key, None)
-            return json.dumps({**fields, **kept}, ensure_ascii=False)
+            fields.pop("target_prompt", None)
+            draft = finish_draft(kept, edited=edited, ignore=ignore, final=final)
+            return json.dumps({**fields, **draft}, ensure_ascii=False)
 
         def missing_fields(text):
             problem = scene_contract_issue(text, expected, task_name, check_content=False)
-            if not problem and target_traits and not parse_scene_response(text).get("target_prompt"):
+            if not problem and target_traits and not parse_scene_response(text).get("target_prompt", "").strip():
                 return "target_prompt must describe the target performing this shot"
             return problem
 
@@ -935,9 +875,9 @@ def _generate_with_task_contract(
             finally:
                 reset_system_prompt_override(token)
 
-        for _ in range(2):
+        for attempt in range(2):
             result, data = ask()
-            result = assemble(result)
+            result = assemble(result, final=attempt == 1)
             issue = missing_fields(result)
             if issue is None:
                 review_issue = scene_contract_issue(result, expected, task_name)
@@ -956,23 +896,28 @@ def _generate_with_task_contract(
             if not any("unfinished" in item.lower() for item in json.loads(paragraph).get("review_warnings", [])):
                 return paragraph, metadata
             result = paragraph
-        elif accepted:
-            result = json.dumps(dict(accepted, scene_id=expected[0], window_id=expected[1]), ensure_ascii=False)
+        elif accepted or proposed:
+            result = json.dumps(
+                {**proposed, **finish_draft(accepted, final=True), "scene_id": expected[0], "window_id": expected[1]},
+                ensure_ascii=False,
+            )
 
         def validate(draft, *, ignore=False):
             draft = assemble(draft, edited=True, ignore=ignore)
             error = missing_fields(draft)
             if error:
                 raise ValueError(error)
-            return tag_scene_description(
-                draft, task_name, review_issue=scene_contract_issue(draft, expected, task_name)
-            )
+            warning = scene_contract_issue(draft, expected, task_name)
+            if ignore and not warning:
+                warning = "Incomplete scene accepted with Ignore. Check the retained description."
+            return tag_scene_description(draft, task_name, review_issue=warning)
 
         return review(
             result,
-            "Scene observation incomplete. " + issue,
+            f"Scene {expected[0]}, window {expected[1]} is incomplete. {issue}. "
+            "Ignore keeps the paragraph and marks missing observations as unreported.",
             validate,
-            lambda: assemble(ask()[0]),
+            lambda: assemble(ask()[0], final=True),
             ignore=lambda text: validate(text, ignore=True),
         ), data
     if resolver is None:
@@ -997,11 +942,20 @@ def _generate_with_h3_recovery(**generation_kwargs):
     target_traits = generation_kwargs.pop("target_traits", "")
     task_name = generation_kwargs["task_name"]
     generation_kwargs["task_name"] = task_name
-    if observing.get():
+    if observing.get() or get_task(task_name).raw_output:
         return _generate_for_family(**generation_kwargs)
     user_prompt = generation_kwargs.get("user_prompt")
 
     def generate(prompt=user_prompt):
+        if target_traits and handler(task_name) == "scene_transfer":
+            # Place the identity beside the visual request. Otherwise a model can
+            # use the filmed subject for both paragraphs despite the system rules.
+            prompt = (prompt or "") + (
+                "\nUse these frames only for crop, pose and motion. In target_prompt replace the filmed subject "
+                "with this target. After the framing, include its distinctive face or face covering if in view, "
+                "then the observed action. Never animate hidden features. Target data: "
+                + json.dumps(target_traits, ensure_ascii=False)
+            )
         return _generate_for_family(**{**generation_kwargs, "user_prompt": prompt})
 
     def write_text(prompt):
@@ -1174,15 +1128,14 @@ def _run_multi_task_chain(
         chained_llm_mode = task_name.lower().replace(" ", "_")
 
         # Don't prepend system — backend handles system + few-shot via llm_mode
-        prompt = (
-            video_chain_prompt(original_prompt, current_text) if get_task(task_name).story_clip_format else current_text
-        )
+        stage = get_task(task_name)
+        prompt = video_chain_prompt(original_prompt, current_text) if stage.story_clip_format and not stage.raw_output else current_text
         photo_profile = None
         if photo_from_caption is not None and handler(task_name) in IMAGE_PROMPT_HANDLERS:
             photo_profile = photo_from_caption(current_text)
             prompt = original_prompt
 
-        if timing is not None and handler(task_name) == "lyric_storyboard":
+        if timing is not None and stage.handler == "lyric_storyboard" and not stage.raw_output:
             prompt = timing.prepare([prompt])
 
         dispatch_kwargs = {
@@ -1269,13 +1222,15 @@ def _execute_wd14(
     initial_title=None,
     max_image_side=0,
     frame_source=None,
+    local_path=None,
 ):
-    # WD14 tagger — completely separate from LLM pipeline.
+    from contextlib import closing
+
     import comfy.utils  # type: ignore
     import numpy as np  # type: ignore
     from PIL import Image
 
-    from .backend_wd14 import load_wd14_model, tag_image, unload_wd14_model
+    from .backend_wd14 import _preprocess_image, load_wd14_model, tag_prepared, unload_wd14_model
 
     if images is None and frame_source is None:
         raise ValueError("WD14 Tagger requires images or frame_source")
@@ -1290,6 +1245,11 @@ def _execute_wd14(
         "family": "WD14",
         "has_vision": True,
     }
+    if local_path is not None:
+        from .model_acquisition import validate_local_registry_path
+
+        wd14_model_name = validate_local_registry_path(local_path, require_exists=True)
+        wd14_entry.update(name=wd14_model_name, local_only=True, local_path=wd14_model_name)
     if revision is not None:
         wd14_entry["revision"] = revision
     if expected_sha256 is not None:
@@ -1305,26 +1265,8 @@ def _execute_wd14(
         required_side = session.get_inputs()[0].shape[1]
         if isinstance(required_side, int) and max_image_side < required_side:
             raise ValueError(f"WD14 requires {required_side}px input; increase Longest side or use 0")
-    if frame_source is not None:
-        images = materialize_source(frame_source, None, max_image_side)
-
-    # Flatten/normalize images list for processing
-    flat_list = []
-
-    def _process(item):
-        if isinstance(item, (list, tuple)):
-            for sub in item:
-                _process(sub)
-        elif isinstance(item, torch.Tensor):
-            if item.dim() == 4:
-                for i in range(item.shape[0]):
-                    flat_list.append(item[i : i + 1, ...])
-            elif item.dim() == 3:
-                flat_list.append(item.unsqueeze(0))
-        elif item is not None:
-            flat_list.append(item)
-
-    _process(images)
+    flat_list = group_images(images, "individual_images", None) if frame_source is None else []
+    count = len(flat_list) if frame_source is None else validate_source(frame_source)
 
     def update_title(sub_status: str):
         if node_id is not None:
@@ -1351,34 +1293,32 @@ def _execute_wd14(
                 pass
 
     results = []
-    pbar = comfy.utils.ProgressBar(len(flat_list))
+    pbar = comfy.utils.ProgressBar(count)
 
+    target_size = session.get_inputs()[0].shape[1]
+
+    def prepare(image):
+        # The worker handles CPU pixels only. CUDA streams and inference stay on the execution thread.
+        img_np = (image.numpy() * 255).astype(np.uint8)
+        with Image.fromarray(img_np) as pil_img:
+            if max_image_side:
+                pil_img.thumbnail((max_image_side, max_image_side), Image.Resampling.LANCZOS)
+            return _preprocess_image(pil_img, target_size)
+
+    overlap = count > 1 and "CUDAExecutionProvider" in session.get_providers()
+    if frame_source is None:
+        frames = (image[0].detach().cpu() for image in flat_list)
+    else:
+        frames = iter_source_frames(frame_source, None, max_image_side)
     try:
-        for batch_number, image in enumerate(flat_list):
-            log.msg(
-                _LOG_PREFIX,
-                f"Tagging image {batch_number + 1}/{len(flat_list)}",
-            )
-            if node_id is not None:
-                update_title(f"Tagging {batch_number + 1}/{len(flat_list)}")
-
-            if hasattr(image, "shape") and image.ndim == 4 and image.shape[0] == 1:
-                image = image.squeeze(0)
-            img_np = (image.cpu().numpy() * 255).astype(np.uint8)
-            with Image.fromarray(img_np) as pil_img:
-                if max_image_side:
-                    pil_img.thumbnail((max_image_side, max_image_side), Image.Resampling.LANCZOS)
-                tags = tag_image(
-                    pil_img,
-                    session,
-                    tags_data,
-                    threshold=threshold,
-                    char_threshold=char_threshold,
-                    replace_underscore=replace_underscore,
-                    trailing_comma=False,
-                )
-            results.append(tags)
-            pbar.update(1)
+        with closing(ordered_images(frames, prepare, overlap=overlap)) as batches:
+            for index, (_, prepared) in enumerate(batches):
+                status = f"Tagging image {index + 1}/{count}"
+                log.msg(_LOG_PREFIX, status)
+                update_title(status)
+                tags = tag_prepared(prepared, session, tags_data, threshold, char_threshold, replace_underscore)
+                results.append(tags)
+                pbar.update(1)
     finally:
         if initial_title and node_id is not None:
             restore_title()
@@ -1872,6 +1812,7 @@ class SmartLMEngine(LanguagePanel):
     @with_generation_control
     @with_execution_cleanup(_LOG_PREFIX)
     @task_scope()
+    @framing_sessions()
     def _execute_engine(
         cls,
         model,
@@ -2075,13 +2016,14 @@ class SmartLMEngine(LanguagePanel):
         if selected_tasks:
             task = selected_tasks[0].id
             selected_references = [selected.id for selected in selected_tasks]
+        raw = bool(selected_tasks and selected_tasks[0].raw_output)
         # A saved checkbox may be hidden after switching away from Appearance Description.
-        transfer_appearance = task == "builtin.appearance-description" and _unwrap_scalar(transfer_appearance, False)
+        transfer_appearance = not raw and task == "builtin.appearance-description" and _unwrap_scalar(transfer_appearance, False)
         backend = entry["backend"]
         enabled = _unwrap_scalar(lora_enabled, False) and lora.supported(entry)
         rows = loras[0] if loras and isinstance(loras[0], list) else loras or []
         adapters = lora.select(enabled, rows, lora_stack)
-        magic = bool(selected_tasks and selected_tasks[0].handler == "magic_prompt")
+        magic = bool(not raw and selected_tasks and selected_tasks[0].handler == "magic_prompt")
         faces = []
         if magic:
             faces = group_images(face_image, "individual_images", task)
@@ -2094,7 +2036,7 @@ class SmartLMEngine(LanguagePanel):
         family_str = entry.get("family", "")
         model_has_vision = entry.get("has_vision", False)
         photo_faces, photo_outfits = [], []
-        if selected_tasks and selected_tasks[-1].handler in IMAGE_PROMPT_HANDLERS:
+        if selected_tasks and selected_tasks[-1].output == "image_prompts":
             photo_faces = group_images(face_image, "individual_images", task)
             photo_outfits = group_images(outfit_image, "individual_images", task)
             if (photo_faces or photo_outfits) and not model_has_vision:
@@ -2149,6 +2091,12 @@ class SmartLMEngine(LanguagePanel):
             elif handler(task) != "scene_motion":
                 references = group_images(images, "individual_images", task)
             ignored_images, images = assigned_images, None
+        if raw and not no_vision and selected_tasks[0].handler in {"magic_prompt", *IMAGE_PROMPT_HANDLERS}:
+            references.extend(group_images(face_image, "individual_images", task))
+            if selected_tasks[0].handler != "magic_prompt":
+                references.extend(group_images(outfit_image, "individual_images", task))
+        if raw and references and native:
+            raise ValueError("Use Frames or Grid to send a separate picture alongside video in Raw output mode.")
         if image_grid or videos or native or assigned_images or transfer_scene:
             image_handling = "frame_sequence"
         max_image_side = _unwrap_scalar(max_image_side, 0) or (512 if native else 0)
@@ -2172,7 +2120,7 @@ class SmartLMEngine(LanguagePanel):
         if user_prompt is None:
             user_prompts = [""]
         elif isinstance(user_prompt, list):
-            user_prompts = [str(p) if p is not None else "" for p in user_prompt]
+            user_prompts = [str(p) if p is not None else "" for p in user_prompt] or [""]
         else:
             user_prompts = [str(user_prompt)]
 
@@ -2186,7 +2134,7 @@ class SmartLMEngine(LanguagePanel):
                 *(prompt_source or (user_prompts, "")), separate_shots=story_clips if direct_photos else None
             )
             user_prompts = [brief]
-        elif selected_tasks and selected_tasks[0].handler == "lyric_storyboard":
+        elif not raw and selected_tasks and selected_tasks[0].handler == "lyric_storyboard":
             from .settings_pipe import append_user_guidance
 
             sheet, guidance = prompt_source or (user_prompts, "")
@@ -2251,13 +2199,13 @@ class SmartLMEngine(LanguagePanel):
         # Parse stop_sequences multiline → list[str] (None when empty so backends omit the option)
         stop_list = [s.strip() for s in (stop_sequences or "").replace("\n", ",").split(",") if s.strip()] or None
 
-        h3_story = handler(task) == "h3_story"
+        h3_story = not raw and handler(task) == "h3_story"
         if selected_tasks:
             policy = selected_tasks[0].definition["input"]
             if policy["text"] == "required" and any(not prompt.strip() for prompt in user_prompts):
                 raise ValueError(f"{selected_tasks[0].name} requires user guidance.")
             if (
-                selected_tasks[0].handler in {"h3_story", *IMAGE_PROMPT_HANDLERS}
+                not raw and selected_tasks[0].handler in {"h3_story", *IMAGE_PROMPT_HANDLERS}
                 and not flat_images
                 and not (photo_faces or photo_outfits)
                 and frame_source is None
@@ -2268,7 +2216,7 @@ class SmartLMEngine(LanguagePanel):
                 )
             if policy["text"] == "none" and any(prompt.strip() for prompt in user_prompts):
                 raise ValueError(f"{selected_tasks[0].name} does not accept user text. Clear the Prompt field.")
-            if policy["images"] == "required" and not flat_images and frame_source is None:
+            if policy["images"] == "required" and not flat_images and frame_source is None and not (raw and references):
                 raise ValueError(f"{selected_tasks[0].name} requires images or disk frames.")
             if (
                 not policy["sequence"]
@@ -2298,6 +2246,7 @@ class SmartLMEngine(LanguagePanel):
                 raise ValueError("WD14 tags images individually; turn Together off to process each frame")
             tags = _execute_wd14(
                 repo_id=repo_id,
+                local_path=entry.get("local_path") if entry.get("local_only") else None,
                 revision=entry.get("revision"),
                 expected_sha256=entry.get("expected_sha256"),
                 device=device,
@@ -2498,7 +2447,12 @@ class SmartLMEngine(LanguagePanel):
                 notify=True,
             )
 
-        if frame_source is not None and not use_sequence_media:
+        independent_images = (
+            model_has_vision and image_handling == "individual_images" and not use_sequence_media
+            and not (magic or photo_faces or photo_outfits)
+        )
+        stream_disk = frame_source is not None and independent_images
+        if frame_source is not None and not use_sequence_media and not stream_disk:
             source_images = materialize_source(frame_source, instance, max_image_side, image_stride)
             flat_images = group_images(source_images, image_handling, task)
         if (
@@ -2548,6 +2502,12 @@ class SmartLMEngine(LanguagePanel):
                     frame_count=1,
                 )[0]
 
+        # Raw tasks see the original pictures first. Never send them through
+        # the appearance writer, which has its own prompts and review loop.
+        raw_references = ()
+        if raw and references:
+            raw_references = tuple(prepare_images(ref, instance, max_image_side) for ref in references)
+            references = []
         appearance_only = transfer_appearance and not temporal
         if appearance_only:
             if not flat_images or image_grid or image_handling != "individual_images" or multi_task_mode:
@@ -2612,15 +2572,28 @@ class SmartLMEngine(LanguagePanel):
                 observe_reference, instance, max_image_side, node_id, options, task=selected_tasks[-1]
             )
             pairs = photo_references.pair(flat_images, photo_faces, photo_outfits, reader)
-            runs = [(user_prompts[0], scene, targets) for scene, targets in pairs]
+            runs = [(user_prompts[0], scene, targets, None) for scene, targets in pairs]
+            num_runs = len(runs)
         else:
-            prompts, pictures = _align_execution_inputs(user_prompts, flat_images)
-            runs = [(prompt, image, None) for prompt, image in zip(prompts, pictures, strict=True)]
-        num_runs = len(runs)
+            if stream_disk:
+                num_runs = max(len(user_prompts), source_count)
+                prompts = user_prompts + [user_prompts[-1]] * (num_runs - len(user_prompts))
+                pictures = disk_images(frame_source, instance, max_image_side, len(user_prompts))
+            else:
+                prompts, pictures = _align_execution_inputs(user_prompts, flat_images)
+                num_runs = len(prompts)
+            if independent_images and (stream_disk or flat_images):
+                batches = vision_batches(
+                    pictures, instance, model_family, count=num_runs, max_side=0 if stream_disk else max_image_side
+                )
+                register_execution_cleanup(batches.close)
+                runs = ((prompt, image, None, ready) for prompt, (image, ready) in zip(prompts, batches, strict=True))
+            else:
+                runs = ((prompt, image, None, None) for prompt, image in zip(prompts, pictures, strict=True))
         pbar = comfy.utils.ProgressBar(num_runs)
 
         try:
-            for run_idx, (single_prompt, single_img, photo) in enumerate(runs):
+            for run_idx, (single_prompt, single_img, photo, ready) in enumerate(runs):
                 percent = (run_idx * 100) // num_runs
                 update_title(f"{initial_title} ({percent}%)")
 
@@ -2635,6 +2608,9 @@ class SmartLMEngine(LanguagePanel):
                 if magic:
                     # Each reference is prepared once using the task's own size and framing rules.
                     input_image = single_img
+                elif ready is not None:
+                    input_image = ready
+                    selected = (0,)
                 elif single_img is not None and model_has_vision and not use_sequence_media:
                     selected = (
                         sampled_positions(len(single_img), image_stride)
@@ -2647,7 +2623,7 @@ class SmartLMEngine(LanguagePanel):
                         if photo and not multi_task_mode
                         else prepare_images(selected_image, instance, max_image_side)
                     )
-                    if image_stride > 1 and task not in SCENE_TASK_MODES:
+                    if not raw and image_stride > 1 and task not in SCENE_TASK_MODES:
                         positions = (
                             sampled_positions(len(frame_source), image_stride) if frame_source is not None else selected
                         )
@@ -2658,6 +2634,7 @@ class SmartLMEngine(LanguagePanel):
                 elif (
                     not use_sequence_media
                     and model_has_vision
+                    and not raw_references
                     and task_definition is not None
                     and task_definition.needs_image
                 ):
@@ -2682,7 +2659,7 @@ class SmartLMEngine(LanguagePanel):
                 if task in SCENE_TASK_MODES and input_image is not None:
                     input_image, scene_positions, omitted_positions = filter_scene_images(input_image, scene_positions)
                     single_prompt = scene_request_prompt(single_prompt, input_image, scene_positions)
-                    if image_handling == "frame_sequence" and not multi_task_mode:
+                    if not multi_task_mode:
                         single_prompt, camera_scale = direct_scene_camera(
                             single_prompt, input_image, scene_positions, task, omitted_positions
                         )
@@ -2700,6 +2677,10 @@ class SmartLMEngine(LanguagePanel):
                     source_prompt=original_prompt,
                     photo_profile=None,
                 ):
+                    if raw_references:
+                        frames = () if image is None else (image,) if len(image) == 1 else image.split(1)
+                        image = raw_references + frames
+                        frame_limit = len(image)
                     _override_token = push_system_prompt_override(system_prompt)
                     try:
                         with (
@@ -2756,7 +2737,7 @@ class SmartLMEngine(LanguagePanel):
                     )
                     run_data = {}
                 elif use_sequence_media:
-                    support = render_stage(task_definition, "visual_notes") if uses_visual_support(task) else None
+                    support = render_stage(task_definition, "visual_notes") if not raw and uses_visual_support(task) else None
                     if photo and not multi_task_mode:
                         support = photo.scene_instruction(reader.task)
                     tile_side = grid_tile_side if image_grid else (max_image_side or 1024)
@@ -2804,7 +2785,7 @@ class SmartLMEngine(LanguagePanel):
                     if h3_story and input_image is not None:
                         support = render_stage(task_definition, "story_action")
                     elif (
-                        input_image is not None
+                        not raw and input_image is not None
                         and task_definition.story_clip_format
                         and task_definition.output != "image_prompts"
                         and image_handling != "frame_sequence"
@@ -2874,6 +2855,7 @@ class SmartLMEngine(LanguagePanel):
                     story_clips > 1
                     and final_definition
                     and final_definition.id == final_task
+                    and not final_definition.raw_output
                     and final_definition.story_clip_format
                     and final_definition.output not in {"h3_clips", "image_prompts"}
                 ):
@@ -2981,6 +2963,7 @@ class SmartLMEngine(LanguagePanel):
                     run_res = [as_text(actual, item) for item in run_res] if story_list else as_text(actual, run_res)
                 if (
                     traits
+                    and not actual.raw_output
                     and not transfer_scene
                     and not caption_json
                     and (choice == "Text" or actual.output == "text" and choice == DEFAULT)

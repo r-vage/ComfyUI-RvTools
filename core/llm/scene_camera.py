@@ -1,13 +1,165 @@
-"""Conservative frame-wide scale evidence for a single observed shot."""
+"""Optional framing measurements and frame-wide scale evidence for an observed shot."""
 
 import json
+import logging
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from math import atan2, degrees, exp, hypot, log
+from pathlib import Path
 
 import cv2
 import numpy as np
 
 from .scene_motion import parse_scene_response
+
+_sessions = ContextVar("rvtools_framing_sessions", default=None)
+
+
+@contextmanager
+def framing_sessions():
+    """Reuse CPU detectors across pictures and windows of one Smart LM execution."""
+    token = _sessions.set({})
+    try:
+        yield
+    finally:
+        _sessions.reset(token)
+
+
+def side_crop(width, height, boxes, landmarks):
+    """Only trust a large single face when its box, eye line and nose agree on the cut."""
+    if landmarks is None or len(boxes) != 1:
+        return None
+    left, top, right, bottom, score = boxes[0]
+    (x1, y1), (x2, y2), (nose, _) = landmarks[0, :3]
+    if score < 0.5 or right <= left or min(height, bottom) - max(0, top) < height * 0.5:
+        return None
+    if not (0 < y1 < height and 0 < y2 < height and x1 < nose < x2):
+        return None
+    if left >= 0 and 0 < x1 < width and x2 > width * 1.05 and abs(nose - width) < width * 0.25:
+        edge = "screen-right"
+    elif right <= width and 0 < x2 < width and x1 < -width * 0.05 and abs(nose) < width * 0.25:
+        edge = "screen-left"
+    else:
+        return None
+    fraction = (min(right, width) - max(0, left)) / (right - left)
+    if not 0.38 <= fraction <= 0.72:
+        return None
+    amount = "roughly half" if fraction < 0.58 else "about two thirds"
+    return f"An extreme close-up shows {amount} of the face, with the {edge} edge cutting near the nose."
+
+
+def _local_session(folder, *names):
+    """Use only installed models. Keep analysis on CPU and independent of the language model."""
+    import folder_paths
+
+    roots = folder_paths.get_folder_paths(folder) if folder in folder_paths.folder_names_and_paths else []
+    paths = (Path(root) / name for root in [*roots, Path(folder_paths.models_dir) / folder] for name in names)
+    path = next((p for p in paths if p.is_file()), None)
+    if path is None:
+        return None
+    sessions = _sessions.get()
+    if sessions is not None and path in sessions:
+        return sessions[path]
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 2
+    options.log_severity_level = 3
+    session = ort.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
+    if sessions is not None:
+        sessions[path] = session
+    return session
+
+
+def foreground_framing(boxes):
+    """Describe one dominant subject from normalized XYXY bounds, without guessing its identity."""
+    if boxes.ndim != 2 or boxes.shape[1] != 6:
+        return None
+    candidates = boxes[(boxes[:, 4] >= 0.65) & np.isfinite(boxes).all(axis=1), :4].clip(0, 1)
+    if not len(candidates):
+        return None
+    sizes = (candidates[:, 2:] - candidates[:, :2]).clip(0, 1)
+    areas = sizes.prod(axis=1)
+    index = areas.argmax()
+    if areas[index] < 0.08 or np.count_nonzero(areas >= areas[index] * 0.55) != 1:
+        return None
+    width, height = sizes[index]
+    if width >= 0.96 and height >= 0.96:
+        return None
+    left, top, right, bottom = candidates[index]
+    cx, cy = (left + right) / 2, (top + bottom) / 2
+    horizontal = "screen-left" if cx < 0.4 else "screen-right" if cx > 0.6 else "centered horizontally"
+    vertical = "high" if cy < 0.4 else "low" if cy > 0.6 else "centered vertically"
+    margins = {"screen-left": left, "screen-right": 1 - right, "top": top, "bottom": 1 - bottom}
+    edges = [edge for edge, space in margins.items() if space <= 0.008]
+    placement = (
+        f"The main subject is {horizontal}, {vertical}, "
+        f"spanning about {width:.0%} of the width and {height:.0%} of the height."
+    )
+    if len(edges) == 1:
+        placement += f" It reaches the {edges[0]} edge."
+    elif edges:
+        placement += f" It reaches the {', '.join(edges[:-1])} and {edges[-1]} edges."
+    elif min(margins.values()) >= 0.015:
+        placement += " The subject fits inside the picture with space on all four sides."
+    if edges:
+        placement += " Only describe the visible portion. Avoid claiming a complete view or listing unseen parts."
+    return placement
+
+
+def measure_foreground(pixels):
+    """Use a local YOLOv10 ONNX export with postprocessed detections. No weights are downloaded."""
+    try:
+        session = _local_session("ultralytics", "yolov10m.onnx")
+        if session is None:
+            return None
+        image = session.get_inputs()[0]
+        if image.shape != [1, 3, 640, 640]:
+            return None
+        rgb = pixels[..., :3].detach().float().cpu().numpy()
+        height, width = rgb.shape[:2]
+        scale = 640 / max(height, width)
+        w, h = max(1, round(width * scale)), max(1, round(height * scale))
+        x, y = (640 - w) // 2, (640 - h) // 2
+        canvas = np.full((640, 640, 3), 114 / 255, dtype=np.float32)
+        canvas[y:y + h, x:x + w] = cv2.resize(rgb, (w, h)).clip(0, 1)
+        (output,) = session.run(None, {image.name: canvas.transpose(2, 0, 1)[None]})
+        if output.ndim != 3 or output.shape[0] != 1 or output.shape[2] != 6:
+            return None
+        boxes = output[0].copy()
+        boxes[:, :4] = (boxes[:, :4] - [x, y, x, y]) / [w, h, w, h]
+        return foreground_framing(boxes)
+    except Exception as error:
+        logging.getLogger(__name__).debug("Skipping optional foreground measurement: %s", error)
+        return None
+
+
+def opening_crop(pixels):
+    """Use an already installed SCRFD detector for geometry only. No model acquisition or recognition."""
+    try:
+        session = _local_session("insightface", "models/antelopev2/scrfd_10g_bnkps.onnx", "models/buffalo_l/det_10g.onnx")
+        if session is None:
+            return None
+        from insightface.model_zoo.scrfd import SCRFD
+
+        # Replicate a narrow border for detection only, so the estimated face
+        # can extend past the source. Never feed this padding to the writer.
+        height, width = pixels.shape[:2]
+        side = round(max(height, width) * 1.25)
+        x, y = (side - width) // 2, (side - height) // 2
+        bgr = np.uint8(pixels[..., :3].detach().float().cpu().numpy().clip(0, 1) * 255)[..., ::-1]
+        padded = cv2.copyMakeBorder(bgr, y, side - height - y, x, side - width - x, cv2.BORDER_REPLICATE)
+        detector = SCRFD(session=session)
+        detector.prepare(0, input_size=(320, 320), det_thresh=0.46)
+        boxes, points = detector.detect(padded, input_size=(320, 320))
+        if points is not None:
+            boxes[:, :4] -= [x, y, x, y]
+            return side_crop(width, height, boxes, points - [x, y])
+    except Exception as error:
+        # The optional detector and its native runtime vary by installation.
+        logging.getLogger(__name__).debug("Skipping optional framing measurement: %s", error)
+    return None
 
 
 def _features(frame, detector):

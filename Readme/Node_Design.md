@@ -4,12 +4,14 @@
 
 Open **Settings → RvTools → Appearance → Node design**. **Ocean** is the starting palette for a new installation and appears in most node previews. An update keeps your saved choice.
 
-Choose [**Midnight**](../.defaults/themes/midnight.json.example) to match the two editor tours. The node and its expanded editor share the palette. Changing the theme keeps the current selection.
+Choose [**Midnight**](../.defaults/themes/midnight.json.example) to match the editor tours. The node and its expanded editor share the palette. Changing the theme keeps the current selection.
 
 | [Character Studio](panels/CharacterStudio.md#generation-and-output) | [Video Timeline Creator](panels/Timeline.md#preview-and-shot-editor) |
 |:---|:---|
 | [![Midnight showing the blue shot selection and mint output picks](images/character-studio.webp)](images/character-studio.webp) | [![Midnight with shot 2 pinned while shot 3 plays](images/creator-pin.webp)](images/creator-pin.webp) |
 | Blue marks the shots to render. Green marks the pictures to send downstream. | The blue outline follows the edited shot. The red line shows playback. |
+
+In [Video Timeline Studio](Visual_Tour.md#video-timeline-studio), the blue outline marks the take being previewed. The green check marks the take in the cut. In [both media loaders](Visual_Tour.md#media-loaders), the green checks choose which sources to include.
 
 ## Ocean
 
@@ -26,7 +28,7 @@ Ocean uses a dark panel with blue controls. The title bar identifies a node fami
 | Image | `#95541e` amber | [Image Comparer](tours/Images.md) |
 | Mode controls | `#2e2e2e` neutral | [Fast Mode Toggle](tours/Routing.md) |
 | Mode bridge | `#005a88` blue | [Mode Bridge Set and Get](tours/Routing.md) |
-| Timeline | `#364b86` indigo | [Video Timeline Creator](tours/Timeline.md) |
+| Timeline | `#364b86` indigo | [Video Timeline Creator](tours/Timeline.md) · [Video Timeline Studio](tours/VideoTimelineStudio.md) |
 | Audio | `#14676d` teal | [Load Audio](tours/Media.md) |
 
 | Named mode controls in Ocean | Timeline controls in Midnight |

@@ -9,6 +9,14 @@ from .lifecycle import with_loader_execution
 from .lora_configuration import LoraConfigurationRequest, LoraStackEntry, runtime_row
 from .structured import _verify_resources
 
+_STACK_ATTACHMENT = "rvtools.lora_stack"
+
+
+def applied_loras(model):
+    """Names and strengths carried by the patched branch through subsequent clones."""
+    get = getattr(model, "get_attachment", None)
+    return (get(_STACK_ATTACHMENT) or "") if callable(get) else ""
+
 
 def _strength(row, target):
     value = row["targets"][target]
@@ -85,6 +93,7 @@ def _describe(row):
 @with_loader_execution
 def apply_lora_stack(model=None, clip=None, lora_stack=None):
     prepared = _prepare([] if lora_stack is None else lora_stack, model, clip)
+    original = model
     adapter = lora_adapters.nunchaku_lora_adapter(model)
     if adapter:
         # Native wrappers consume the complete ordered model stack in one call.
@@ -103,4 +112,10 @@ def apply_lora_stack(model=None, clip=None, lora_stack=None):
         # through ComfyUI's clone/add_patches API, just as in the existing loader.
         for row, request in prepared:
             model, clip = _apply_targets(model, clip, row, request.files[row["id"]].path)
+    if model is not original and callable(getattr(model, "set_attachments", None)):
+        names = [_describe(row) for row, _ in prepared if _strength(row, "model") or _strength(row, "audio")]
+        # Native Nunchaku wrappers replace the model stack on each application.
+        if not adapter and (previous := applied_loras(original)):
+            names.insert(0, previous)
+        model.set_attachments(_STACK_ATTACHMENT, " ".join(names))
     return model, clip, " ".join(_describe(row) for row, _ in prepared)

@@ -14,8 +14,8 @@ export function stageEditor(parent, catalog, draft, user, markDirty) {
     function refresh() {
         parent.replaceChildren();
         const active = keys();
-        parent.hidden = !active.length;
-        if (!active.length) return;
+        parent.hidden = !!draft.raw_output || !active.length;
+        if (parent.hidden) return;
         if (isSeries()) {
             const label = element('label', 'rv-panel-field', 'Series mode');
             const select = element('select');

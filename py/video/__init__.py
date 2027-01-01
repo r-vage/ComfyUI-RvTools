@@ -36,6 +36,7 @@ from .timeline import (
     VideoTimelineWanStep,
 )
 from .timeline_creator import VideoTimelineCreator, VideoTimelineCreatorInputs, VideoTimelineCreatorOutputs
+from .timeline_studio import VideoTimelineStudio, VideoTimelineStudioInputs, VideoTimelineStudioOutputs
 from .wan_lipsync_conditioning import VideoWanLipSyncConditioning, PipeWanLipSyncInputs, PipeWanLipSyncOutputs
 
 NODES = (
@@ -70,6 +71,9 @@ NODES = (
     VideoTimelineCreatorInputs,
     VideoTimelineCreator,
     VideoTimelineCreatorOutputs,
+    VideoTimelineStudioInputs,
+    VideoTimelineStudio,
+    VideoTimelineStudioOutputs,
     VideoTimelineOutputs,
     VideoWanLipSyncConditioning,
     PipeWanLipSyncInputs,

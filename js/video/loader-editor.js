@@ -263,6 +263,7 @@ export class LoaderEditor {
         thumb.loading = 'lazy';
         thumb.draggable = false;
         thumb.alt = '';
+        thumb.onload = () => node.classList.toggle('tall', thumb.naturalWidth <= thumb.naturalHeight);
         const num = el('span', 'num'), data = el('span', 'dataflag', 'Data');
         const caption = el('span'), detail = el('em');
         pick.append(thumb, num, data, block('desc', caption, detail));
@@ -319,6 +320,7 @@ export class LoaderEditor {
             const url = row.file && this.actions.thumbnail(row.file);
             if (url !== card.url) {
                 card.url = url;
+                card.node.classList.remove('tall');
                 if (url) card.thumb.src = url;
                 else card.thumb.removeAttribute('src');
                 card.thumb.hidden = !url;

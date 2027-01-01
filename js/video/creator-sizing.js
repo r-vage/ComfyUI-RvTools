@@ -39,7 +39,7 @@ function canvasDimensions({ config: c, ui, controller }) {
     if (c.resolution === 'custom' && c.aspect === 'inherit') return c;
     const spec = controller.spec.sizing ?? legacy, preset = spec.resolutions[c.resolution];
     const visual = source(c), link = pipeLink(controller), last = controller.state.editor.inputSize;
-    const input = link != null && last?.link === link && Array.isArray(last.size) ? last.size : undefined;
+    const input = link != null && last?.link === link && Array.isArray(last.size) ? last.size : c.studio?.input_size;
     if (link != null && !input && (c.resolution === 'inherit' || (preset && c.aspect === 'inherit'))) return;
     let ratio = c.aspect === 'custom' ? [c.width, c.height] : spec.aspects[c.aspect];
     if (preset) {
@@ -116,5 +116,14 @@ export function videoSize(form) {
         row.append(fit);
     }
     row.append(el('span', 'ct-dimensions', canvasLabel(form) || 'Size shown after the next queue'));
+    if (c.studio) {
+        const { width, height } = canvasDimensions(form) ?? {};
+        const model = c.planning.model;
+        if (model === 'Native Wan 2.2 5B' && width * height < 832 * 480) {
+            row.append(el('span', 'ct-hint', 'Small Wan 5B renders can show streaks or broken frames. Try 832 × 480 or 480 × 832.'));
+        } else if (model.includes('H3') && width * height < 512 * 288) {
+            row.append(el('span', 'ct-hint', 'For a quick H3 test, try 512 × 288 or 288 × 512 to reduce color artifacts.'));
+        }
+    }
     return row;
 }

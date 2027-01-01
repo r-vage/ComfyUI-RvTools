@@ -11,6 +11,15 @@ export const blank = (duration, image = null) => ({
     id: uid(), duration, image, manual_image: false, origin: 'manual', prompt: '', original: '', locked: false,
 });
 
+// Workflows and checkpoints may predate a family or just one of its controls.
+export function planningWithDefaults(spec, saved) {
+    const defaults = clone(spec.defaults);
+    for (const [family, motion] of Object.entries(defaults.motion)) {
+        Object.assign(motion, saved?.motion?.[family]);
+    }
+    return { ...defaults, ...saved, motion: defaults.motion };
+}
+
 // Only the edit sent downstream needs another stop. Pending drafts, shot locks,
 // writer setup, preview navigation and calculated part metadata do not change it.
 export function renderKey(c) {
@@ -32,18 +41,15 @@ export class CreatorState {
         if (this.config.preprocess && spec?.preprocessing) {
             this.config.preprocess = { ...clone(spec.preprocessing.defaults), ...this.config.preprocess };
         }
-        if (spec?.planning) {
-            const settings = this.config.planning ?? {}, defaults = clone(spec.planning.defaults);
-            for (const [family, motion] of Object.entries(defaults.motion)) {
-                Object.assign(motion, settings.motion?.[family]);
-            }
-            this.config.planning = { ...defaults, ...settings, motion: defaults.motion };
-        }
+        if (spec?.planning) this.config.planning = planningWithDefaults(spec.planning, this.config.planning);
         this.config.draft_task ??= 'auto';
         this.config.audio.switch ??= 'Even spacing';
         this.config.audio.search ??= 1.5;
         this.editor = clone(editor);
         this.undo = []; this.redo = [];
+        // History entries for one project share its latest disk identity.
+        // This reference stays out of workflow serialization.
+        this.historyProject = {};
     }
     value() { return JSON.stringify(this.config); }
     get imageSources() {
@@ -59,15 +65,17 @@ export class CreatorState {
         else c.pending_images = images;
     }
     remember() {
-        this.undo.push(this.value());
+        this.undo.push({ value: this.value(), project: this.historyProject });
         if (this.undo.length > 50) this.undo.shift();
         this.redo.length = 0;
     }
     travel(back) {
         const [from, to] = back ? [this.undo, this.redo] : [this.redo, this.undo];
         if (!from.length) return;
-        to.push(this.value());
-        this.config = JSON.parse(from.pop());
+        to.push({ value: this.value(), project: this.historyProject });
+        const { value, project } = from.pop();
+        this.historyProject = project;
+        this.config = JSON.parse(value);
     }
     moveBoundary(i, at) {
         const shots = this.config.shots, t = times(shots);
@@ -100,6 +108,7 @@ export class CreatorState {
             rows.splice(i + 1, 0, { ...clone(row), id: uid(), origin: 'manual' }); i++;
         } else if (action === 'delete' && row) {
             rows.splice(i, 1);
+            if (!rows.length) delete c.tail_trim;
         } else if (action === 'left' || action === 'right') {
             const target = i + (action === 'left' ? -1 : 1);
             if (row && rows[target]) { rows.splice(target, 0, rows.splice(i, 1)[0]); i = target; }
@@ -112,7 +121,11 @@ export class CreatorState {
         const index = sources.findIndex(m => m.id === item.id);
         if (index < 0) return;
         sources.splice(index, 1);
-        if (item.kind === 'image') return;
+        if (item.kind === 'image') {
+            const child = sources.findIndex(m => m.end_for === item.id);
+            if (child >= 0) sources.splice(child, 1);
+            return;
+        }
         if (item.binding) c.removed.push(item.binding);
         for (const [k, v] of Object.entries(c.audio)) if (v === item.id) c.audio[k] = k === 'master' ? 'auto' : 'inherit';
     }

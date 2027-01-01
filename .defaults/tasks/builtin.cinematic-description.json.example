@@ -17,9 +17,10 @@
     "query": "single"
   },
   "handler": "chat",
+  "measure_framing": true,
   "result_format": "Text",
   "florence_operation": null,
-  "instructions": "Describe the image as a cinematic shot in one paragraph. Lead with framing and camera angle, then cover the subjects' appearance, pose, action and interactions, setting, lighting, color palette and depth of field. Ground the language in visible details; omit uncertain or unshown details and invented camera movement. Output only the description.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
+  "instructions": "Describe the image as a cinematic shot in one paragraph. Lead with the framing, camera angle, subject placement and visible extent. Convey the balance between the subject and the surroundings, including open space and foreground layers. If a frame edge cuts through a subject, give the edge and the visible portion. Use the viewer's left and right. Describe the subjects' appearance, pose, action and interactions, then setting, lighting, color palette and depth of field. Ground the language in visible details. Omit uncertain details and invented camera movement. Output only the description.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
   "template": "",
   "internal": false,
   "enabled": true

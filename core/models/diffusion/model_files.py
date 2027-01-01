@@ -14,7 +14,7 @@ import folder_paths
 
 from ...storage.json_store import locked_path, write_json_object
 from ...runtime.logger import log
-from .acquisition import _claim_download_destination, _fsync_directory, _release_download_destination
+from .acquisition import _fsync_directory, has_staging_files, staging_reservation
 from .integrity import MAX_SIDECAR_BYTES, _sidecar_matches_file, invalidate_cache_entry, model_sidecars
 from .lifecycle import maintenance_if_idle
 from .validation import (
@@ -286,11 +286,12 @@ def rename_model_file(role, name, new_name, *, prompt_queue=None):
             raise ValueError("The filename occurs in multiple model roots; rename it outside the loader")
         if any(_exists(path) for path in _candidate_paths(roles, relative)):
             raise FileExistsError("That filename already exists in a model folder")
-        for path in (source, destination):
-            identity = _claim_download_destination(path)
-            locks.callback(_release_download_destination, identity)
-            if _exists(Path(f"{path}.part")):
+        for path in sorted((source, destination)):
+            locks.enter_context(staging_reservation(path))
+            if has_staging_files(path):
                 raise ValueError("A partial download uses this filename; finish or remove it before renaming")
+        if _exists(destination):
+            raise FileExistsError("That filename already exists in a model folder")
         old_sidecars, new_sidecars = _sidecars(source), _sidecars(destination)
         for path in sorted((*old_sidecars, *new_sidecars)):
             if _exists(path):

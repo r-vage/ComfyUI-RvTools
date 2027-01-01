@@ -67,6 +67,9 @@ CURRENT = set(DIRECT.values()) | MEDIA_ROLES | {
     "Video Timeline Creator Inputs [RvTools]",
     "Video Timeline Creator (Pipe) [RvTools]",
     "Video Timeline Creator Outputs [RvTools]",
+    "Video Timeline Studio Inputs [RvTools]",
+    "Video Timeline Studio (Pipe) [RvTools]",
+    "Video Timeline Studio Outputs [RvTools]",
     "Workflow Migrator [RvTools]",
 }
 PROPERTIES = {

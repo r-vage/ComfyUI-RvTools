@@ -50,7 +50,9 @@ class _NativeSettings(io.ComfyNode):
             return float("nan")
         if selected.startswith(ENCODER_PREFIXES):
             return selected_encoder_signature(selected)
-        return selected
+        from ...core.llm.model_acquisition import registered_selection_signature
+
+        return registered_selection_signature(selected, _inputs.get("quantization"))
 
     @classmethod
     def execute(cls, **values):

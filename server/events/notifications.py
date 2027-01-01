@@ -27,3 +27,14 @@ def send_execution_notice(summary: str, message: str, severity: str) -> None:
         )
     except Exception:  # noqa: BLE001 - optional UI must not affect execution
         return
+
+
+def send_wd14_registered(job_id: str) -> None:
+    """Refresh model lists even when the training dialog has already closed."""
+    from server import PromptServer
+
+    try:
+        PromptServer.instance.send_sync("rvtools.wd14.registered", {"id": job_id})
+    except Exception:
+        # The registry is already durable. A disconnected browser can refresh on reopen.
+        pass

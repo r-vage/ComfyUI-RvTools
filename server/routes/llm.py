@@ -7,6 +7,7 @@
 
 import asyncio
 import sys
+import threading
 import time
 from typing import Any
 from ...core.security.request_security import global_mutation_denial, read_json_object_request
@@ -34,6 +35,7 @@ _LOG_PREFIX = "Endpoints"
 
 # Coalesce closely spaced explicit Registry Manager reload requests.
 _REGISTRY_RELOAD_DEBOUNCE_S = 2.0
+_registry_reload_lock = threading.Lock()
 _last_registry_reload_ts = 0.0
 _MAX_JSON_REQUEST_BYTES = 16 * 1024
 
@@ -42,147 +44,75 @@ async def _read_json_object(request: web.Request, max_bytes: int = _MAX_JSON_REQ
     return await read_json_object_request(request, max_bytes)
 
 
-async def _delete_model_if_idle(
-    display_name: str,
-    quantization: str | None = None,
-) -> tuple[dict[str, Any], int]:
-    # Reserve destructive maintenance without waiting behind a long inference.
-    with model_maintenance_if_idle() as maintenance_acquired:
-        if not maintenance_acquired:
-            return (
-                {
+def _reload_registry():
+    from ...core.llm.model_registry import invalidate_cache, invalidate_yolo_cache, load_all_registries
+
+    global _last_registry_reload_ts
+    with _registry_reload_lock:
+        if time.monotonic() - _last_registry_reload_ts < _REGISTRY_RELOAD_DEBOUNCE_S:
+            return {"success": True, "debounced": True}
+        invalidate_cache()
+        invalidate_yolo_cache()
+        load_all_registries(force=True)
+        _last_registry_reload_ts = time.monotonic()
+        return {"success": True}
+
+
+async def _maintenance(action, operation, *args, failure_status=200, **kwargs) -> tuple[dict[str, Any], int]:
+    # Cancelling an HTTP request cannot stop a running worker. Keep the reservation
+    # in the worker until the last filesystem or container operation finishes.
+    def run():
+        with model_maintenance_if_idle() as acquired:
+            if not acquired:
+                return {
                     "success": False,
-                    "error": ("A Smart LM model is currently active; retry deletion after the prompt finishes"),
-                },
-                409,
-            )
+                    "error": f"A Smart LM model is currently active. Retry {action} after the prompt finishes.",
+                }, 409
+            result = operation(*args, **kwargs)
+            return result, 200 if result.get("success", True) else failure_status
 
-        from ...core.llm.model_files import delete_model
-
-        # Model deletion can remove large directories or call Docker. Keep that
-        # blocking work off the aiohttp event-loop thread.
-        result = await asyncio.to_thread(delete_model, display_name, quantization)
-    return result, 200 if result["success"] else 404
+    return await asyncio.to_thread(run)
 
 
-async def _verify_model_if_idle(
-    display_name: str,
-    quantization: str | None = None,
-) -> tuple[dict[str, Any], int]:
-    # A forced hash can saturate the model drive for minutes. Keep it outside
-    # active inference and off the aiohttp event-loop thread.
-    with model_maintenance_if_idle() as maintenance_acquired:
-        if not maintenance_acquired:
-            return (
-                {
-                    "success": False,
-                    "error": ("A Smart LM model is currently active; retry verification after the prompt finishes"),
-                },
-                409,
-            )
+async def _delete_model_if_idle(display_name: str, quantization: str | None = None):
+    from ...core.llm.model_files import delete_model
 
-        from ...core.llm.model_files import force_verify_registered_model
-
-        result = await asyncio.to_thread(
-            force_verify_registered_model,
-            display_name,
-            quantization,
-        )
-    return result, 200 if result["success"] else 422
+    return await _maintenance("deletion", delete_model, display_name, quantization, failure_status=404)
 
 
-async def _download_model_if_idle(
-    display_name: str,
-    quantization: str | None = None,
-) -> tuple[dict[str, Any], int]:
-    with model_maintenance_if_idle() as maintenance_acquired:
-        if not maintenance_acquired:
-            return (
-                {
-                    "success": False,
-                    "error": ("A Smart LM model is currently active; retry the download after the prompt finishes"),
-                },
-                409,
-            )
+async def _verify_model_if_idle(display_name: str, quantization: str | None = None):
+    from ...core.llm.model_files import force_verify_registered_model
 
-        from ...core.llm.model_acquisition import download_registered_model
-        from ...core.llm.model_registry import get_model_entry
+    return await _maintenance("verification", force_verify_registered_model, display_name, quantization, failure_status=422)
 
+
+async def _download_model_if_idle(display_name: str, quantization: str | None = None):
+    from ...core.llm.model_acquisition import download_registered_model
+    from ...core.llm.model_registry import get_model_entry
+
+    def download():
         entry = get_model_entry(display_name)
         if entry is None:
-            return {"success": False, "error": "Registry entry was not found"}, 404
-        result = await asyncio.to_thread(
-            download_registered_model,
-            entry,
-            quantization,
-            log_prefix="Registry Manager",
-        )
-    return result, 200
+            return {"success": False, "error": "Registry entry was not found"}
+        return download_registered_model(entry, quantization, log_prefix="Registry Manager")
+
+    return await _maintenance("the download", download, failure_status=404)
 
 
-async def _registry_write_if_idle(
-    operation,
-    *args,
-    **kwargs,
-) -> tuple[dict[str, Any], int]:
-    with model_maintenance_if_idle() as maintenance_acquired:
-        if not maintenance_acquired:
-            return (
-                {
-                    "success": False,
-                    "error": (
-                        "A Smart LM model is currently active; retry the registry change after the prompt finishes"
-                    ),
-                },
-                409,
-            )
-        result = await asyncio.to_thread(operation, *args, **kwargs)
-    return result, 200
+async def _registry_write_if_idle(operation, *args, **kwargs):
+    return await _maintenance("the registry change", operation, *args, **kwargs)
 
 
-async def _remove_docker_image_if_idle(
-    backend: str,
-    vendor: str,
-) -> tuple[dict[str, Any], int]:
-    with model_maintenance_if_idle() as maintenance_acquired:
-        if not maintenance_acquired:
-            return (
-                {
-                    "success": False,
-                    "error": (
-                        "A Smart LM model is currently active; retry Docker image removal after the prompt finishes"
-                    ),
-                },
-                409,
-            )
+async def _remove_docker_image_if_idle(backend: str, vendor: str):
+    from ...core.llm.docker_image_manager import remove_managed_image
 
-        from ...core.llm.docker_image_manager import remove_managed_image
-
-        result = await asyncio.to_thread(remove_managed_image, backend, vendor)
-    return result, 200
+    return await _maintenance("Docker image removal", remove_managed_image, backend, vendor)
 
 
-async def _stop_docker_containers_if_idle(
-    backend: str,
-    vendor: str,
-) -> tuple[dict[str, Any], int]:
-    with model_maintenance_if_idle() as maintenance_acquired:
-        if not maintenance_acquired:
-            return (
-                {
-                    "success": False,
-                    "error": (
-                        "A Smart LM model is currently active; retry stopping Docker "
-                        "containers after the prompt finishes"
-                    ),
-                },
-                409,
-            )
+async def _stop_docker_containers_if_idle(backend: str, vendor: str):
+    from ...core.llm.docker_image_manager import stop_managed_containers
 
-        from ...core.llm.docker_image_manager import stop_managed_containers
-
-        result = await asyncio.to_thread(stop_managed_containers, backend, vendor)
-    return result, 200
+    return await _maintenance("stopping Docker containers", stop_managed_containers, backend, vendor)
 
 
 def _registry_display_name(data: dict[str, Any]) -> str:
@@ -410,7 +340,7 @@ class LanguageRegistryEndpoints:
                 return web.json_response({"error": "Missing 'name' parameter"}, status=400)
             from ...core.llm.model_registry import get_model_entry_for_api
 
-            entry = get_model_entry_for_api(display_name)
+            entry = await asyncio.to_thread(get_model_entry_for_api, display_name)
             if entry is None:
                 return web.json_response({"error": f"Model not found: {display_name}"}, status=404)
             return web.json_response(entry)
@@ -662,19 +592,7 @@ class LanguageRegistryEndpoints:
             denial = global_mutation_denial(request)
             if denial is not None:
                 return denial
-            global _last_registry_reload_ts
-            now = time.monotonic()
-            if (now - _last_registry_reload_ts) < _REGISTRY_RELOAD_DEBOUNCE_S:
-                # Recent reload — return cached state. Avoids duplicate work
-                # when multiple RvTools node extensions trigger refresh together.
-                return web.json_response({"success": True, "debounced": True})
-            _last_registry_reload_ts = now
-            from ...core.llm.model_registry import invalidate_cache, invalidate_yolo_cache, load_all_registries
-
-            invalidate_cache()
-            invalidate_yolo_cache()
-            load_all_registries(force=True)
-            return web.json_response({"success": True})
+            return web.json_response(await asyncio.to_thread(_reload_registry))
 
         log.debug(_LOG_PREFIX, "Registered model registry endpoints")
 

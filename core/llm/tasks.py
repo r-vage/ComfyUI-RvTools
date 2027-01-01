@@ -83,16 +83,18 @@ def is_h3_scene_task(task_name):
 
 
 def get_h3_mode(task_name):
+    task = get_task(task_name)
+    if task is None or task.raw_output:
+        return None
     spec = {
         "h3_scene": ("AUTO", (0, 1, 2), False),
         "h3_t2va": ("T2VA", (0,), True),
         "h3_i2va": ("I2VA", (1,), True),
         "h3_fl2va": ("FL2VA", (1, 2), True),
         "h3_l2va": ("L2VA", (1,), True),
-    }.get(handler(task_name))
+    }.get(task.handler)
     if spec is None:
         return None
-    task = get_task(task_name)
     return H3Mode(task.name, spec[0], None, spec[1], spec[2])
 
 

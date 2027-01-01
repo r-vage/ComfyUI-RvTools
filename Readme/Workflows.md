@@ -13,6 +13,7 @@ Start from a JSON file in the middle column for a graph you can queue immediatel
 | Read or locate objects | [smart-lm](../workflows/smart-lm.json) · [smart-detection](../workflows/smart-detection.json) | [Language and vision](#language-video-and-scene-analysis) · [Task editor](#editing-smart-lm-tasks) |
 | Make a character photo series | [Start on a blank canvas](panels/CharacterStudio.md#connect-the-three-nodes) | [Character Studio](#character-datasets) · [Three shots and a retake](tours/CharacterStudio.md#try-three-shots) |
 | Check shots before generation | [timeline](../workflows/timeline.json) | [Creator](#video-timeline-creator) · [Playback](#watch-the-edit-before-generation) |
+| Render parts and compare takes | [Connect Video Timeline Studio](panels/VideoTimelineStudio.md#connect-a-graph) | [Build a six-second edit](tours/VideoTimelineStudio.md) · [Repeat the middle part](tours/VideoTimelineStudio.md#retake-the-middle-part) · [Reopen a project](panels/VideoTimelineStudio.md#return-to-a-project) |
 
 **More recipes**　[Model patches](#sol-attn-and-minimax-h3) · [PuLID](#nunchaku-pulid-for-flux) · [Scene analysis](#video-and-scene-analysis) · [Saved runs](#video-timelines-and-saved-runs) · [Captions](#audio-and-captions)
 
@@ -162,9 +163,44 @@ Leave `sink_conditioning` at `exact_kv` to protect packed conditioning keys and 
 
 Connect **Smart LM Prompt Pipe** to **Smart LM Loader**, choose a model and task, then use **Smart LM Output** for text and structured results. Smart LM Settings can supply overrides. For images choose individual descriptions or Together for ordered frames. Grid packs multiple frames into a contact sheet. Native Video needs a supported vision backend.
 
+For individual images, Smart LM and Smart Detection can prepare one image ahead while the model works. Repeated prompts and detection queries can reuse the current picture within a run. Disk frames stream in order. This happens automatically and keeps your resolution, framing and grouping settings.
+
+### WD14 tagging and training
+
+For ordinary tagging, choose a WD14 model in **Smart LM Loader** and send individual images or disk frames through **Smart LM Prompt Pipe**. CUDA runs can prepare the next image while the model scores the current one. The loader keeps image order, the general and character thresholds and CPU fallback.
+
+Open **RvTools → WD14 Training** to adapt an installed tagger. Training runs in its own process. It needs the optional `onnx` package in addition to the usual ONNX Runtime. Caption review and ordinary tagging work without the training package.
+
+1. Choose a base model. The tool lists folders with `model.onnx` and `selected_tags.csv` in the configured LLM folder, plus matching `.onnx` and `.csv` pairs in that folder or `models/WD14_models`.
+2. Choose **Input** or **Output**. For `input/datasets/portraits`, enter `datasets/portraits` as the subfolder. Pair each image with a UTF-8 caption such as `portrait.png` and `portrait.txt`. Separate tags with commas or line breaks.
+3. Click **Check dataset**. Use **Needs review** to find unknown tags, missing captions and unreadable images. Click an image, edit the caption and choose **Save correction**. The tool keeps corrections in `.rvtools-wd14.json` in that dataset. **Use original** returns to the matching text file. A blank saved correction excludes the image.
+4. Choose a fresh name beginning with `WD14-` and click **Train and add model**. At least two usable images are required. The default split reserves 20% for validation, with a minimum of one image. Keep the seed fixed to compare settings on the same split. **Auto** uses CUDA for feature extraction when available on a CUDA host. **CPU** leaves the GPU free.
+5. You can close the dialog and reopen it to check progress or stop a job. After verification, choose the new model in **Smart LM Loader**. Compare its tags with the base model on images outside your training set.
+
+The image encoder stays fixed. The trainer learns only existing general and character tags present in the training split. Include every applicable tag consistently. For a tag being trained, an omission counts as a negative example. Ratings, unknown names and tags found only in validation receive no updates. The tool selects the epoch with the lowest validation loss and reports whether it improved on the base classifier.
+
+The new LLM subfolder contains the verified `model.onnx`, original `selected_tags.csv` and a `training.json` report. The source model and caption files stay unchanged.
+
+#### Standalone training
+
+From the RvTools checkout, use a Python environment with Pillow, NumPy, PyTorch, ONNX and ONNX Runtime. For standalone CUDA runs use an environment with the ONNX Runtime CUDA provider. Substitute your own paths below.
+
+```sh
+python core/wd14 check --model ./base-model --images ./dataset
+python core/wd14 train --model ./base-model --images ./dataset --output ./WD14-custom --epochs 10 --device auto
+```
+
+The command reads the same saved corrections and accepts directories outside ComfyUI. It leaves the Smart LM registry unchanged. To load the result, place the new folder under the configured LLM directory and add it as a local WD14 entry in **RvTools Manager**.
+
 ### Editing Smart LM tasks
 
 Open **Tasks**, click **Edit** beside a task and expand **Prompt stages** sections to change specific messages. The available sections depend on the task. Click a placeholder to insert it at the cursor. The preview keeps values supplied by the model in braces. **Reset** restores one message when you save. **Save** updates every use of that task. To experiment, change its name, choose **Save as new** and select the copy.
+
+Enable **Raw output** to send the system instructions and user template directly to the model. Smart LM returns the final answer as **Text** and skips prompt stages, format retries and the review dialog. If the instructions ask for JSON, change them to request plain text. Long videos return the answers for each window in order. Turning the option off restores the saved stages and preferred result format. Use the normal mode for downstream nodes that expect a structured result.
+
+**Measure framing** is a separate choice for each task. Open **Tasks → Edit**, change the checkbox and click **Save task**. General descriptions and analyses start with the composition, including the subject's size and placement, visible extent and surrounding space. **Tags** keeps the comma-separated format. **Video Summary** and both **Scene Motion** tasks establish the opening view before describing movement.
+
+With measurement enabled, Smart LM checks each individual image or the first source frame of each analysis window. It can use an installed `models/ultralytics/yolov10m.onnx` detector for people and objects and an InsightFace SCRFD detector for a face partially outside the view. Scene Motion can also check for a change in scale across frames. No model is downloaded and the source stays unchanged. Treat the results as estimates. In crowded scenes, or if the description gets the framing wrong, switch measurement off and save to keep the written instructions alone. **Raw output** temporarily disables measurement. Florence uses its native operation.
 
 For **Photo Series** and **Image Story**, connect a scene, portrait or outfit as needed. A single reference can serve a batch. Multiple pictures in each source are paired by position. Both tasks keep the full supplied outfit even for a close-up and allow repeated descriptions. A list supplies ordered cues. Multiline text is one brief.
 
@@ -175,7 +211,7 @@ For **Photo Series** and **Image Story**, connect a scene, portrait or outfit as
 
 Use `{source}` for shared reference details, `{moment}` for the assigned cue, and `{previous}` for continuity. The user template wraps the picture request. The **Final prompt template** joins the opening and the model's answer. When it includes `{opening}`, the writer skips a matching copy at the start of `{detail}`. Use `{detail}` alone to keep the model's complete answer.
 
-In the review dialog, **Validate and continue** checks the edited draft. **Ignore** keeps your edits and skips wording checks once. Required fields, source IDs and timing still apply. **Retry** regenerates the current step. **Cancel** or Escape interrupts the run.
+In the review dialog, **Validate and continue** checks the edited draft. **Ignore** keeps your edits and skips wording checks once. For a scene with a usable paragraph it also marks missing observations as unreported and leaves missing lists empty. Source IDs and timing still apply. **Retry** regenerates the current step. **Cancel** or Escape interrupts the run.
 
 ### Video and scene analysis
 
@@ -189,6 +225,14 @@ For scene descriptions use the following sequence.
 2. Use **Scene Frame Sampler** with the jobs and a zero-based window index. Send the frame source and context to the language prompt pipe. Select a scene task or a compatible scene result format.
 3. Feed the resulting text to **Scene Description Collector** with the same jobs and index. Use the planner's empty descriptions for index zero. For each later index pass the preceding collector's descriptions. For multiple windows repeat the sampler and collector steps in order, or drive them with an external iterator. Window count can exceed scene count.
 4. Connect jobs and the completed descriptions to **Scene Analysis to H3**. Alternatively, select a saved JSON with **Load Scene Analysis** and pass the analysis directly. The export provides measured cuts, instructions and opening direction. Saved runs live under ComfyUI output in `scene_analysis/`. The picker also accepts Eclipse Advanced version 2 analyses. Loading leaves the original file unchanged.
+
+### Video Timeline Studio
+
+Use **Video Timeline Studio (Pipe)** to plan shots, render parts and review alternate takes inside one editor. For a first cut, [try the six-second North Pier walkthrough](tours/VideoTimelineStudio.md) with one picture. Use [Video Timeline Creator](#video-timeline-creator) for workflows with a separate render loop.
+
+[![Studio Inputs brings in the model and media. Studio Outputs exposes the chosen cut, audio and generation data.](images/controls/video-timeline-studio-wiring.webp)](panels/VideoTimelineStudio.md#connect-a-graph)
+
+Connect **Smart Model Loader → Video Timeline Studio Inputs → Video Timeline Studio (Pipe) → Video Timeline Studio Outputs**. Use the [model input pairs](panels/VideoTimelineStudio.md#connect-a-graph) for patched models or Wan HIGH and LOW. When you select **Output cut**, the connected finishing nodes receive one chosen take per part. **Build preview** and **Retake part** stop at Studio.
 
 ### Video Timeline Creator
 
@@ -290,6 +334,12 @@ When switching from a connected loader, Creator copies its model and token limit
 - To combine video motion with your pictures, enable **Video uses → describe** and choose **Setup… → Analyze sources → Video task → Scene Motion with Target Appearance**. Save and use **Analyze shot** for one shot or **Analyze sources** for all unlocked shots. Each draft takes movement and framing from the footage and identity, hair and clothing from the assigned picture. Creator reads each distinct picture once per analysis, even when pictures cycle. **No reference** gives motion alone. You can apply these drafts directly.
 - **Generate prompts** writes a new draft using the shot text and assigned picture. **Match model** follows the render family. The H3 task can describe the picture’s appearance and setting and includes sound fields. Running it after motion analysis replaces pending drafts. **Generate missing** and **Draft** share the same setup. **Rewrite** uses the draft model and limits with its own refinement task.
 
+To write your own instructions for target transfer, save a copy of **Scene Motion with Target Appearance** with **Raw output** enabled. Choose that copy under **Video task**. Creator sends the assigned picture first, followed by the sampled frames. Each answer becomes a draft directly. In the connected loader use **Frames** or **Grid** when sending a picture alongside a video.
+
+For shots with an assigned picture, replace the system instructions with “You are writing a single continuous shot for a lip-sync video. Reply with two sentences of plain English.” Try this **User template**.
+
+> Picture 1 is a separate casting photo. Write one sentence stating the hair color, hairstyle and clothing color of the person in picture 1. Then write one sentence describing the framing, gaze and movement seen in pictures 2 onward. The shot starts at picture 2. Describe no transition between the photo and the video. `{prompt}`
+
 **Analyze changed** checks unlocked shots for changes to media, timing, sampling and analysis settings. Use **Analyze shot** to try one shot. In **Shots → Editor**, use **Next draft** to review the text against the footage. Choose **Apply** or **Apply all** to accept drafts. You can also discard a draft, restore the original or lock an accepted prompt. Edits made while the writer is running prevent stale results from being applied.
 
 Existing workflows can keep **Connected Smart LM Loader**. Connect Creator Outputs `writer` → **Smart LM Loader** `pipe_opt` → **Smart LM Output**. Connect its `scene_prompts` to **Prompt Review** `prompts`. Choose **Frames** for sampled scenes. Blank limits follow the loader and **Smart LM task** follows its task selection. With **Pause** enabled in Prompt Review, review the responses there and continue that queue. Both modes use the Smart LM task editor for custom instructions.
@@ -302,7 +352,7 @@ For H3, **Render → Advanced → Opening warmup (s)** controls the hidden lead-
 
 H3 generates warmup and visible frames together. The decoder discards the lead-in after generation. The model can still use the picture throughout the shot. With **Active reference**, **First frame** or **First and last**, two controls help if the source pose persists into playback.
 
-- **Guide opening early** is optional for **H3 lip-sync**. It asks for the opening pose and framing one third into warmup, up to one second. A two-second warmup gives the first part a single cue at **00:00.667**. The cue leaves the timeline cuts and audio unchanged. The Part Prompt Editor shows the final text. Timed prompts and explicit part overrides keep their own wording.
+- **Guide opening early** is optional for **H3 lip-sync**. With **First frame**, it asks H3 to cut from the picture to the requested framing and pose at each fresh start. With **Active reference** or **First and last**, it gives the first part a pose cue. The cue falls one third into warmup, up to one second. Two seconds of warmup places it at **00:00.667**. Motion continuations, timed prompts and explicit part overrides keep their own instructions. The Part Prompt Editor shows the final text.
 - **Remove opening flash** is on by default. After warmup, it checks for up to six nearly still frames resembling the input followed by an abrupt change to a stable view. It holds the first settled frame over those positions for up to a quarter second. This preserves audio sync and can briefly freeze motion. Planned cuts in the opening window disable the repair. Connect the `storage` output of **Video Loop Start** to the append node. Turn this option off to inspect the raw opening when testing the cue.
 
 Click **Calculate parts** to display the render summary and parts track directly in Creator. Expand the summary for the planning report. This works with just the editor and its sources. Recalculate after edits. Connect the `timeline` output of **Video Timeline Creator Outputs** to both `plan` and `creator_plan` on **Video Loop Start**, along with the Creator `width` and `height`. The optional `report` output carries the same plan details. Keep model loading, conditioning, sampling, decoding and export on the render branch.

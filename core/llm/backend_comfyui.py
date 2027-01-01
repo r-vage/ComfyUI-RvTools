@@ -15,6 +15,7 @@ from .device import resolve_requested_device
 from .gguf_memory import gguf_generation_reserve
 from ..runtime.logger import log
 from .native_thinking import description_thinking_budget
+from .prompt_flow import raw_answer
 from .scene_motion import SCENE_TASK_MODES, recover_scene_paragraph, scene_context_ids
 from .tasks import get_system_prompt
 from .text_encoders import file_signature, resolve_text_encoder_path, text_encoder_signature
@@ -184,6 +185,8 @@ def _finish_native_response(raw, *, thinking_prefilled, stop_sequences=None):
         raw = raw[: min(positions)]
     if answer_start:
         answer, _ = clean_model_output(raw[answer_start:])
+        if raw_answer.get():
+            return answer, answer
         _, raw_output = clean_model_output(raw)
         return answer, raw_output
     return clean_model_output(raw)

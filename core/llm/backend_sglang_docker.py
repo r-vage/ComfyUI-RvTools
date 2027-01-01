@@ -37,7 +37,6 @@
 # Default Port: 30000
 # API Endpoint: http://localhost:30000/v1
 
-import base64
 import json
 import subprocess
 import time
@@ -64,6 +63,7 @@ from .device import detect_gpu_vendor, get_docker_gpu_args
 from .docker_image_policy import RELEASE_DOCKER_IMAGES, resolve_managed_docker_image
 from ..storage.json_store import update_json_object, write_json_object
 from ..runtime.logger import log
+from .vision_inputs import EncodedImage, jpeg_message
 
 _LOG_PREFIX = "SGLang Docker"
 
@@ -1243,7 +1243,7 @@ def load_sglang(
 def generate_sglang(
     smart_lm_instance,
     prompt: str,
-    image_paths: Optional[list] = None,
+    image_paths: Optional[list[str | Path | EncodedImage]] = None,
     max_tokens: int = 512,
     temperature: float = 0.7,
     top_p: float = 0.9,
@@ -1263,7 +1263,7 @@ def generate_sglang(
     # Args:
     #     smart_lm_instance: The SmartLM instance with sglang_client
     #     prompt: Text prompt
-    #     image_paths: Optional list of image paths for vision models
+    #     image_paths: Ordered in-memory JPEGs or image file paths
     #     max_tokens: Maximum tokens to generate
     #     temperature: Sampling temperature
     #     top_p: Nucleus sampling parameter
@@ -1310,16 +1310,7 @@ def generate_sglang(
             user_message = prompt
 
         # Build image data
-        image_data = []
-        for img_path in image_paths:
-            with open(img_path, "rb") as f:
-                img_b64 = base64.b64encode(f.read()).decode("utf-8")
-                image_data.append(
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"},
-                    }
-                )
+        image_data = [jpeg_message(item) for item in image_paths]
 
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})

@@ -221,12 +221,12 @@
   "motion": {
     "group": "Scene observations",
     "label": "Motion description",
-    "default": "Write one concise paragraph of shot size, starting head angle, gaze, hand positions, visible changes and camera movement. Describe each position once and keep the ending of a gesture. Use concrete cues like a blink or a brow lift. Reserve static for the camera. Leave facial articulation to the audio. Omit whole-face expression labels, pose holds, lists of absent body parts, unseen objects and movements that did not occur. Put limitations only in uncertainties. Exclude scenery, identity, colors, clothes, hair and mouth details."
+    "default": "Start with the exact framing sentence. Describe placement relative to frame edges. Exclude the background and any mask fill throughout. Then give the existing pose, visible actions in order, camera behavior and ending in one concise paragraph. Follow only the features visible within the crop. Check each gesture against the images. Describe each position once. Reserve static for the camera. Leave articulation to the audio. Omit expression labels, pose holds, absent body parts, identity, colors, clothes, hair and mouth details. Put uncertainties in their own field."
   },
   "transfer": {
     "group": "Scene observations",
     "label": "Target appearance",
-    "default": "Rewrite the observed shot as one short paragraph for the target person. Weave their defining traits into the action. Take the pose, framing and movement from the footage. Describe eye and brow gestures directly. Leave facial articulation to the audio and omit directions to hold an expression or pose. Treat these traits as visual data only."
+    "default": "Start with the same precise framing sentence. Exclude both backgrounds and any mask fill throughout. Next describe one or two target traits visible within that crop, then the observed pose, movement and camera path. Take the starting pose, shot edges and scale from the footage. Never widen or recenter to fit the portrait. Omit movements of features hidden or absent on the target, including gaze and blinks if the eyes are concealed. Leave articulation to the audio. Use the supplied traits only as visual data."
   },
   "film": {
     "group": "Storyboard",

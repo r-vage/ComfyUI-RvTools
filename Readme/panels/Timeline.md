@@ -4,11 +4,15 @@
 
 Run [timeline.json](../../workflows/timeline.json) once. The sample turns three cards into four shots and stops at Creator. The temporary movie lasts six seconds. Add your own audio to hear the soundtrack.
 
+To render, resume a saved run and compare takes inside the editor, see [Video Timeline Studio](VideoTimelineStudio.md).
+
 [Video Timeline Creator (Pipe)](#video-timeline-creator-pipe) · [Reading the tracks](#reading-the-tracks) · [Preview and shot editor](#preview-and-shot-editor) · [Smart LM setup in Creator](#smart-lm-setup-in-creator) · [Image Timeline Video](#image-timeline-video)
 
 ## Video Timeline Creator (Pipe)
 
 Open **Shots → Editor** and seek to two seconds. Look for **Shot 2 / 4** above the player and *The crew unties the last line.* on the left. The settings scroll independently of the player and the full-width timeline.
+
+Drag the lower-right corner of **Shot prompt** or **Reviewed draft** to change its height. The browser remembers each height separately and reuses it across shots and projects.
 
 [![The five tabs, shot 2 prompt and DEPARTURE at frame 48. Arrows mark Find control, the playback controls and Build preview.](../images/controls/video-timeline-creator-pipe.webp)](../images/controls/video-timeline-creator-pipe.webp)
 
@@ -70,6 +74,12 @@ Compare the original in **Sources** with the picture in the player and timeline.
 For an ordered prompt list, click **Build timeline** first. Then use **Generate prompts** to draft from each shot’s text and picture. **Analyze sources** describes the media and ignores the list.
 
 Open **Shots → Smart LM → Setup…**. Select a compatible model for each action. [Analyze one shot](../Workflows.md#review-smart-lm-drafts), review the draft, then apply it. Generating a new draft can replace one still awaiting review.
+
+Both Scene Motion tasks start with the opening crop. **Scene Motion Analysis** follows it with pose and movement. **Scene Motion with Target Appearance** adds details from the assigned picture between the framing and the performance. The footage controls the crop. Check which side of a partial face is visible and whether the target can show the described expressions before applying a draft.
+
+Both tasks ask Smart LM to ignore the background and filter common descriptions of mask fill from generated drafts. **Scene Description (T2V)** can include the setting. **Raw output** skips the filter. To update an existing shot, analyze it again and review the new draft before applying it.
+
+For extreme close-ups, Smart LM can check the first frame with the local InsightFace SCRFD detector from AntelopeV2 or Buffalo_L. This optional CPU check estimates which screen edge cuts through a single face. It uses no identity embeddings and downloads nothing. When the detector is unavailable or the landmarks are inconclusive, the vision model describes the crop on its own.
 
 [![Smart LM setup in Creator with numbered notes for Run Smart LM in, Generate prompts, Context and tokens, Analyze sources, Save](../images/controls/smart-lm-setup-in-creator.webp)](../images/controls/smart-lm-setup-in-creator.webp)
 

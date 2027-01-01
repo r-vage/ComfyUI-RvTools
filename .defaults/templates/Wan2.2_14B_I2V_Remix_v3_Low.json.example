@@ -1,0 +1,44 @@
+{
+  "clip": {
+    "encoders": [
+      {
+        "id": "clip-1",
+        "resource": {
+          "name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+        }
+      }
+    ],
+    "skip": null,
+    "source": "external",
+    "type": "wan"
+  },
+  "model": {
+    "attentionBackend": "pytorch attention",
+    "kind": "unet",
+    "options": {
+      "weight_dtype": "default"
+    },
+    "resource": {
+      "name": "wan/wan22RemixT2VI2V_i2vLowV30.safetensors"
+    }
+  },
+  "modelSampling": {
+    "method": "SD3",
+    "parameters": {
+      "shift": 5
+    }
+  },
+  "sampler": {
+    "cfg": 3.5,
+    "sampler_name": "euler",
+    "scheduler": "simple",
+    "steps": 20
+  },
+  "vae": {
+    "resource": {
+      "name": "Wan2_1_VAE_bf16.safetensors"
+    },
+    "source": "external"
+  },
+  "version": 1
+}

@@ -4,9 +4,9 @@
 
 **[Install and requirements](#install)　·　[Whisper and Qwen3](#whisper-and-qwen3-setup)　·　[Migrate workflows](Readme/Workflows.md#converting-older-workflows)　·　[Examples](#try-it-in-one-queue)　·　[Visual tour](Readme/Visual_Tour.md)　·　[Walkthroughs](Readme/tours/README.md)　·　[Nodes](Readme/Nodes.md)　·　[Wiring](Readme/Workflows.md)**
 
-RvTools includes 205 nodes for ComfyUI. Build a photo series with [Character Studio](Readme/tours/CharacterStudio.md), preview a cut in [Video Timeline Creator](Readme/tours/Timeline.md), or try one of nine example graphs that follow a night ferry from its departure sign to the open sea.
+RvTools includes 208 nodes for ComfyUI. Build a photo series with [Character Studio](Readme/tours/CharacterStudio.md), render and compare takes in [Video Timeline Studio](Readme/tours/VideoTimelineStudio.md), preview a cut in [Video Timeline Creator](Readme/tours/Timeline.md), or try one of nine example graphs that follow a night ferry from its departure sign to the open sea.
 
-[![ComfyUI](https://img.shields.io/badge/tested-ComfyUI%200.48.0-orange)](https://github.com/comfyanonymous/ComfyUI)
+[![ComfyUI](https://img.shields.io/badge/tested-ComfyUI%200.50.0-orange)](https://github.com/comfyanonymous/ComfyUI)
 [![Platform](https://img.shields.io/badge/tested-Linux%20Mint%2022.3-blue)](https://linuxmint.com/)
 [![GPU](https://img.shields.io/badge/tested-RTX%204070%20Ti%20SUPER%20(SM89)-76b900)](https://www.nvidia.com/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green)](LICENSE)
@@ -22,6 +22,13 @@ RvTools includes 205 nodes for ComfyUI. Build a photo series with [Character Stu
 
 ## Meet the editors
 
+| [Video Timeline Studio · Plan a cut](Readme/tours/VideoTimelineStudio.md#build-three-shots) | [Video Timeline Studio · Compare takes](Readme/Visual_Tour.md#video-timeline-studio) |
+|:---|:---|
+| [![Shot 2 of a six-second edit with its prompt, reference and three planned render parts](Readme/images/video-timeline-studio-prompts.webp)](Readme/images/video-timeline-studio-prompts.webp) | [![Studio compares the wide harbour shot on the left with a closer lighthouse take on the right](Readme/images/video-timeline-studio.webp)](Readme/images/video-timeline-studio.webp) |
+| Drop in pictures, footage or recordings. Build shots, edit prompts and check timing before loading a model. [Try the North Pier walkthrough →](Readme/tours/VideoTimelineStudio.md) | Render a part again, check the join and send the chosen takes to your saver. [Connect the three nodes →](Readme/panels/VideoTimelineStudio.md#connect-a-graph) |
+
+Studio supports **MiniMax H3, LTX and Wan**, including guided video and lip-sync workflows. [Choose a render family](Readme/tours/VideoTimelineStudio.md#choose-a-render-family) or [reopen a saved project](Readme/panels/VideoTimelineStudio.md#return-to-a-project).
+
 | [Character Studio](Readme/panels/CharacterStudio.md) | [Video Timeline Creator](Readme/panels/Timeline.md) |
 |:---|:---|
 | [![Compare two takes of a seated wave in Character Studio](Readme/images/character-studio.webp)](Readme/panels/CharacterStudio.md#generation-and-output) | [![Video Timeline Creator at frame 48 with the second shot selected and the full timeline below](Readme/images/creator.webp)](Readme/panels/Timeline.md#video-timeline-creator-pipe) |
@@ -29,8 +36,8 @@ RvTools includes 205 nodes for ComfyUI. Build a photo series with [Character Stu
 
 | [Load Video (Pipe)](Readme/panels/Video.md#load-video) | [Load Image Timeline (Pipe)](Readme/panels/Video.md#load-image-timeline) |
 |:---|:---|
-| [![Video trim, source player and six playlist slots](Readme/images/playlist.webp)](Readme/panels/Video.md#load-video) | [![Square crop guide and five timeline images](Readme/images/load-image-timeline.webp)](Readme/panels/Video.md#load-image-timeline) |
-| Trim a clip, attach an overlay and check the joined video. [Connect the video nodes →](Readme/panels/Video.md#load-video) | Frame each still, arrange the sequence and review the fitted batch. [Connect the image nodes →](Readme/panels/Video.md#load-image-timeline) |
+| [![Load Video shows a wide ferry clip and the next portrait clip at their original proportions in Blend](Readme/images/playlist.webp)](Readme/panels/Video.md#load-video) | [![A square crop guide frames the lighthouse while the strip shows full portrait, landscape and square sources](Readme/images/load-image-timeline.webp)](Readme/panels/Video.md#load-image-timeline) |
+| See the full frame of each clip, trim it and check the joined video. [Connect the video nodes →](Readme/panels/Video.md#load-video) | Keep the original framing visible in the strip while adjusting the output crop. [Connect the image nodes →](Readme/panels/Video.md#load-image-timeline) |
 
 Use **Expand** in any of these editors for a larger workspace. The pictures above use [Midnight](Readme/Node_Design.md). New installations start with Ocean.
 
@@ -108,7 +115,7 @@ Drag [**image.json**](workflows/image.json) from the installed pack onto the can
 
 ## Explore the nodes
 
-[**Open the visual tour**](Readme/Visual_Tour.md) for annotated screenshots and numbered instructions. Jump to [Character Studio wiring](Readme/panels/CharacterStudio.md#connect-the-three-nodes), [Timeline tracks](Readme/panels/Timeline.md#reading-the-tracks), [Smart Model Loader](Readme/panels/Models.md#smart-model-loader), [Smart Detection (Pipe)](Readme/panels/Vision.md#smart-detection-pipe) or [Smart LM Loader](Readme/panels/Vision.md#smart-lm-loader).
+[**Open the visual tour**](Readme/Visual_Tour.md) for annotated screenshots and numbered instructions. Jump to [Character Studio wiring](Readme/panels/CharacterStudio.md#connect-the-three-nodes), [Video Timeline Studio](Readme/Visual_Tour.md#video-timeline-studio), [Timeline Creator tracks](Readme/panels/Timeline.md#reading-the-tracks), [Smart Model Loader](Readme/panels/Models.md#smart-model-loader), [Smart Detection (Pipe)](Readme/panels/Vision.md#smart-detection-pipe) or [Smart LM Loader](Readme/panels/Vision.md#smart-lm-loader).
 
 Use the [Download Manager](Readme/panels/Downloads.md) to fetch individual checkpoints, VAEs and LoRAs. The [Registry Manager (Beta)](Readme/panels/Registry.md) guide covers Smart LM and Smart Detection models, local files and Docker runtimes.
 
@@ -123,12 +130,12 @@ Use the [Download Manager](Readme/panels/Downloads.md) to fetch individual check
 | [![Image generated by the SDXL example](Readme/images/lighthouse.webp)](Readme/tours/Models.md) | [![Smart Detection locating the lighthouse after a new render](Readme/images/studio-result.webp)](Readme/tours/Vision.md) |
 | Pick a checkpoint, trace the pipe and control the seed. | Describe the print and [find the lighthouse in a new painting](Readme/tours/Routing.md#compare-the-two-paths). |
 
-[**Prompts**](Readme/tours/Prompts.md) · [**Image tools**](Readme/tours/Images.md) · [**Character Studio**](Readme/tours/CharacterStudio.md) · [**Wireless routing**](Readme/tours/Routing.md) · [**Timeline Creator**](Readme/tours/Timeline.md) · [**Video, audio and captions**](Readme/tours/Media.md)
+[**Prompts**](Readme/tours/Prompts.md) · [**Image tools**](Readme/tours/Images.md) · [**Character Studio**](Readme/tours/CharacterStudio.md) · [**Wireless routing**](Readme/tours/Routing.md) · [**Timeline Creator**](Readme/tours/Timeline.md) · [**Video, audio and captions**](Readme/tours/Media.md) · [**Video Timeline Studio**](Readme/tours/VideoTimelineStudio.md)
 
-[Browse all eight walkthroughs →](Readme/tours/README.md)
+[Browse all nine walkthroughs →](Readme/tours/README.md)
 
 ## Keep your setup
 
-Keep the pack directory writable. First launch installs editable resources from `.defaults/`. Back up your tasks, presets and local settings before updating. See [files and updates](Readme/Installation.md#files-and-updates) for the full list and [the node catalog](Readme/Nodes.md) for all 203 Python nodes and both frontend getters.
+Keep the pack directory writable. First launch installs editable resources from `.defaults/`. Back up your tasks, presets and local settings before updating. See [files and updates](Readme/Installation.md#files-and-updates) for the full list and [the node catalog](Readme/Nodes.md) for all 206 Python nodes and both frontend getters.
 
 [Changelog](CHANGELOG.md) · [Apache 2.0](LICENSE) · [Attribution](NOTICE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

@@ -1,3 +1,42 @@
+## 2027-01-01
+
+### Version: 3.0.3
+
+- **Video Timeline Studio**
+  - The new editor combines shot planning, Smart LM prompt review, rendering and final assembly.
+  - Studio supports MiniMax H3, Wan 2.1 and 2.2, LTX 2.5 and LTX 2.3 Union Control. Compatible models can use lip sync, motion guides or paired first and last frames.
+  - New projects default to “New shot” at cuts. Automatic part planning accounts for warmup, overlap and model limits.
+  - Projects retain original media, recordings and reusable motion guides. Frame rate conversion preserves playlist cuts. Studio can also reopen older H3 and Eclipse runs.
+  - Added live previews, resumable renders and per-part retakes. Prompt and seed edits follow their shots when timing changes.
+  - Full and partial cuts support transitions and soundtrack replacement without rerendering.
+
+- **Smart Model Loader and LoRA Stack**
+  - Added Wan and LTX presets, including separate high- and low-noise models and matching four-step LoRA presets for Wan 2.2 14B.
+  - Studio tracks each stage’s LoRAs, reloads replaced Wan files and leaves unused loader seeds unchanged during planning.
+
+- **Download Manager**
+  - The queue shows destination folders and conflict policies. Changed folders require confirmation, and overwrites wait for idle loaders and an idle prompt queue.
+  - Skipping a file verifies its contents and preserves matching source details. Retries reuse verified downloads, and older partial files can be recovered after confirmation.
+  - Downloads strip credentials on cross-origin redirects, reject HTTPS downgrades and omit signed URLs from error logs.
+  - Large file lists and queue updates run in the background. Bundle imports and exports share the same limits of 128 jobs and 1 MiB.
+
+- **Smart LM and Video Timeline Creator**
+  - Raw output preserves the model’s final wording, JSON and markup across task chains while excluding reasoning.
+  - Descriptions now lead with framing and support optional local measurements. Scene Motion filters background details and uses the assigned image for target appearance.
+  - Smart LM and Smart Detection reuse prepared images and can prepare the next image during inference.
+  - Smart LM refreshes cached selections after registry or model changes. Clearing a temporary system prompt restores the selected task.
+  - Registry Manager checks installed files offline and uses the loader’s folder selection for verification and deletion.
+  - Fixed Smart LM route warnings in ComfyUI 0.50.0 and thinking limits for native Qwen models with DFlash.
+  - Creator and Studio can cue framing changes during H3 lip-sync warmup in First frame mode.
+
+- **WD14**
+  - WD14 Training adds caption review and correction. Dataset checks and fine-tuning run in ComfyUI or from the command line.
+  - Improved CUDA batch tagging and CPU fallback caching. Captions exclude ratings and respect character thresholds.
+
+- **Media editors**
+  - Character Studio and Video Timeline Studio support canvas panning from empty areas. Both studios and Video Timeline Creator remember text field heights.
+  - Load Image Timeline and Load Video preserve source aspect ratios in filmstrips and blend previews.
+
 ## 2026-12-28
 
 ### Version: 3.0.2

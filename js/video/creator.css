@@ -117,7 +117,9 @@
 .rv-creator .ct-body .ct-shot-fields > label { grid-template-columns:108px 1fr auto; }
 .rv-creator .ct-editor .ct-line button, .rv-creator .ct-drafts button { font-size:12px; padding:5px 8px; }
 .rv-creator .ct-prompt { flex:1; color:var(--rv-text); font-weight:600; }
-.rv-creator .ct-body .ct-prompt textarea { flex:1 0 auto; font-weight:400; min-height:72px; resize:none; }
+.rv-creator .ct-body .ct-prompt textarea { flex:1 0 auto; font-weight:400; min-height:72px; resize:vertical; }
+/* Share spare space until a drag or a saved preference sets an inline height. */
+.rv-creator .ct-card:has(> .ct-prompt textarea[style*="height:"]) { flex-grow:0; }
 .rv-creator .ct-drafts .ct-prompt > span:first-child { display:none; }
 .rv-creator .ct-drafts button:first-child { color:var(--rv-accent); background:var(--rv-control-primary); }
 .rv-creator .ct-source { --ct-size:69px; display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px; }

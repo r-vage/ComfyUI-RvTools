@@ -8,10 +8,8 @@
 
 import gc
 import torch  # type: ignore
-import base64
-from io import BytesIO
 from typing import Any, Optional
-from ..detection.vlm_detection import tensor_to_pil
+from .vision_inputs import png_urls
 from ..runtime.logger import log
 from .generation_control import gguf_chat_completion
 
@@ -189,11 +187,24 @@ def _chat(model, enable_thinking, **options):
     text = (choice.get("message", {}).get("content") or "").strip()
     # Qwen3.5 puts the opening tag in the prompt. When the budget runs out
     # before the closing tag, none of the generated text is an answer.
-    _, closed, answer = text.rpartition("</think>")
     prefilled = model.metadata.get("general.architecture") == "qwen35"
-    if (closed and not answer.strip()) or (
-        not closed and (prefilled or text.startswith("<think>") or choice.get("finish_reason") == "length")
-    ):
+    from .prompt_flow import raw_answer
+
+    if raw_answer.get():
+        from .common import final_answer
+
+        # A literal closing marker can occur anywhere in the final answer.
+        answer = final_answer(("<think>" if prefilled else "") + text)
+        if answer:
+            choice["message"]["content"] = answer
+            return response
+        incomplete = bool(text) or prefilled or choice.get("finish_reason") == "length"
+    else:
+        _, closed, answer = text.rpartition("</think>")
+        incomplete = (closed and not answer.strip()) or (
+            not closed and (prefilled or text.startswith("<think>") or choice.get("finish_reason") == "length")
+        )
+    if incomplete:
         log.warning(_LOG_PREFIX, "No final answer from GGUF. Retrying once with Thinking off.")
         return gguf_chat_completion(model, enable_thinking=False, **options)
     return response
@@ -370,79 +381,15 @@ def _generate_gguf_vision(
     if user_message:
         full_prompt = f"{instruction}\n\n{user_message}"
 
-    # Track image count for error messages
+    # Keep the instruction ahead of the ordered, lossless frame URLs for LLaVA.
     image_count = 0
-
-    # Add image if provided
     if image is not None:
-        # Handle video (multiple frames) or single image
-        if len(image.shape) == 4 and image.shape[0] > 1:
-            # For video, llama.cpp expects images in the content array - limit to frame_count
-            total_frames = image.shape[0]
-            actual_frame_count = min(frame_count, total_frames)
-            image_count = actual_frame_count
-            image_content = []
-
-            # Add instruction text FIRST, then all images
-            image_content.append({"type": "text", "text": full_prompt})
-
-            # Keep the LAST actual_frame_count frames — preserves recent
-            # context for chained / video workflows.
-            start = total_frames - actual_frame_count
-            for i in range(start, total_frames):
-                pil_image = tensor_to_pil(image[i])
-                if pil_image is None:
-                    continue
-                # Convert to base64 data URL for llama.cpp
-                buffered = BytesIO()
-                try:
-                    pil_image.save(buffered, format="PNG")
-                    img_str = base64.b64encode(buffered.getvalue()).decode()
-                    image_content.append(
-                        {
-                            "type": "image_url",
-                            "image_url": {"url": f"data:image/png;base64,{img_str}"},
-                        }
-                    )
-                finally:
-                    # Cleanup memory per frame
-                    buffered.close()
-                    del pil_image, buffered
-
-            # Force garbage collection after processing all frames
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-
-            messages.append({"role": "user", "content": image_content})
-        else:
-            # Single image - instruction + image in user message
-            image_count = 1
-            pil_image = tensor_to_pil(image)
-            if pil_image is None:
-                raise ValueError("Failed to convert image tensor to PIL Image")
-            buffered = BytesIO()
-            try:
-                pil_image.save(buffered, format="PNG")
-                img_str = base64.b64encode(buffered.getvalue()).decode()
-
-                # User content: instruction text + image
-                # Instruction MUST be with image for LLaVA to follow it
-                user_content = [
-                    {"type": "text", "text": full_prompt},
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/png;base64,{img_str}"},
-                    },
-                ]
-
-                messages.append({"role": "user", "content": user_content})
-            finally:
-                # Cleanup memory
-                buffered.close()
-                del pil_image, buffered
+        urls = png_urls(image, frame_count)
+        image_count = len(urls)
+        content = [{"type": "text", "text": full_prompt}]
+        content.extend({"type": "image_url", "image_url": {"url": url}} for url in urls)
+        messages.append({"role": "user", "content": content})
     else:
-        # Text-only prompt (no image)
         messages.append({"role": "user", "content": full_prompt})
 
     # Generate response
@@ -505,15 +452,13 @@ def _generate_gguf_vision(
     messages.clear()
     del response
 
+    from .common import clean_model_output
+    from .prompt_flow import raw_answer
+
     # Clean up common formatting artifacts
     text = text.strip()
-    # Remove leading colon and space (e.g., ": The video shows..." -> "The video shows...")
-    if text.startswith(": "):
-        text = text[2:]
-    elif text.startswith(":"):
+    if not raw_answer.get() and text.startswith(":"):
         text = text[1:].lstrip()
-
-    from .common import clean_model_output
 
     text, _ = clean_model_output(text)
 

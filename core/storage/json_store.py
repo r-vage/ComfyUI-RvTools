@@ -1,6 +1,7 @@
 # Durable, locked, atomic JSON-object persistence shared by RvTools subsystems.
 
 import copy
+import hashlib
 import json
 import os
 import stat
@@ -56,7 +57,11 @@ def _lock_path(path: Path) -> Path:
             lock_directory.chmod(0o700)
         except OSError as error:
             raise JsonStoreError(f"Could not secure JSON lock directory '{lock_directory}': {error}") from error
-    return lock_directory / f"{path.name}.lock"
+    # A model sidecar can fit NAME_MAX while its auxiliary filenames do not.
+    name = path.name
+    if len(os.fsencode(name)) + len(".lock") > 255:
+        name = hashlib.sha256(os.fsencode(name)).hexdigest()
+    return lock_directory / f"{name}.lock"
 
 
 @contextmanager
@@ -168,7 +173,7 @@ def _atomic_write_json_unlocked(
 
     descriptor, temporary_name = tempfile.mkstemp(
         dir=path.parent,
-        prefix=f".{path.name}.",
+        prefix=f".{path.name}." if len(os.fsencode(path.name)) <= 240 else ".rvtools.",
         suffix=".tmp",
     )
     temporary_path = Path(temporary_name)

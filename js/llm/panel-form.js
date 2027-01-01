@@ -76,7 +76,7 @@ export class PanelForm {
         const entry = this.model === this.params[this.modelKey] ? this.entry : null;
         const backend = entry?.backend, family = entry?.family, wd = backend === 'wd14', yolo = backend === 'yolo', florence = family === 'Florence';
         const sourceTask = kind === 'loader' && this.taskLibrary.find(this.taskLibrary.selected[0]);
-        const magic = sourceTask?.handler === 'magic_prompt';
+        const magic = sourceTask?.handler === 'magic_prompt' && !sourceTask.raw_output;
         const showMedia = wd || (!magic && entry?.has_vision !== false && sourceTask?.input?.images !== 'none');
         const canPatch = this.lora && !florence && ['comfyui', 'transformers'].includes(backend);
         if (canPatch && this.params.lora_enabled) this.lora.bind();
@@ -128,7 +128,7 @@ export class PanelForm {
                     content.append(element('div', 'rv-panel-error',
                         `${sourceTask.name} processes individual images. Select Frames and turn Together off.`));
                 }
-                if (this.taskLibrary.selected[0] === 'builtin.appearance-description' && !grid && !native)
+                if (this.taskLibrary.selected[0] === 'builtin.appearance-description' && !sourceTask?.raw_output && !grid && !native)
                     this.field(content, 'transfer_appearance');
                 if (!wd && !florence && this.spec.fields.video_sample_fps) this.section(content, 'video', 'Video input', ['video_sample_fps', 'video_cut_threshold'], body => {
                     body.append(element('div', 'rv-panel-note', 'Video supplies movement. Image can supply a separate appearance. Native Video uses timed pairs at 512 px and 4 FPS by default. Frame Source keeps the planner’s samples. Audio is ignored.'));

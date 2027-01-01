@@ -333,7 +333,9 @@ class LanguagePanel:
                         return configuration
                     raise
                 return (configuration, signature, task_signature)
-            return (configuration, task_signature)
+            from .model_acquisition import registered_selection_signature
+
+            return (configuration, registered_selection_signature(model, params.get("quantization")), task_signature)
         return configuration
 
     @classmethod

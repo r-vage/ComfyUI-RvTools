@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "audioStrength": 1,
+      "clipStrength": 1,
+      "enabled": true,
+      "id": "9ecebe93-ee6b-4448-b964-7fde5756badb",
+      "resource": {
+        "name": "wan/Wan2.2-Lightning_T2V-v1.1-A14B-4steps-lora_LOW_fp16.safetensors"
+      },
+      "strength": 1
+    }
+  ],
+  "mode": "model",
+  "version": 1
+}

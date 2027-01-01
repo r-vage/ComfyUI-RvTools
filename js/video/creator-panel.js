@@ -8,7 +8,10 @@ import { intercept } from '../shared/submission.js';
 import { isConfiguringGraph } from '../widgets/widget-utils.js';
 import { CreatorState, ID, WIDGET, uid } from './creator-state.js';
 import { CreatorForm } from './creator-form.js';
+import { StudioForm, StudioState } from './studio-form.js';
+import { STUDIO, studioSubmission } from './studio-queue.js';
 
+const STUDIO_WIDGET = 'RVTOOLS_VIDEO_STUDIO';
 const controllers = new WeakMap();
 const writing = new Set(['generate', 'missing', 'draft', 'rewrite', 'analyze', 'changed', 'inspect']);
 const root = () => app.rootGraph ?? app.graph;
@@ -73,6 +76,7 @@ async function submit(form, action) {
 
 function installQueue() {
     intercept(api, 'queuePrompt', original => async function (number, prompt, options, ...rest) {
+        prompt = studioSubmission(prompt, options, id => controllers.get(liveNode(root(), id))?.spec.renderInputs);
         const entries = queueEntries(prompt, options, n => n.class_type === ID);
         if (!entries.length) return original.call(this, number, prompt, options, ...rest);
         const stops = [], jobs = [];
@@ -116,7 +120,7 @@ function installQueue() {
             }
             throw error;
         }
-    });
+    }, { beforeScope: true });
 }
 
 app.registerExtension({
@@ -127,11 +131,22 @@ app.registerExtension({
     },
     setup() {
         ensurePanelStyle(); installQueue();
-        const link = document.createElement('link');
-        link.rel = 'stylesheet'; link.href = new URL('./creator.css', import.meta.url).href; document.head.append(link);
+        for (const file of ['creator.css', 'studio.css']) {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet'; link.href = new URL('./' + file, import.meta.url).href; document.head.append(link);
+        }
     },
     getCustomWidgets() {
-        return { [WIDGET]: (node, name, input) => {
+        return { [STUDIO_WIDGET]: (node, name, input) => {
+            const c = new ConfigurationPanel(node, name, input[1], {
+                State: StudioState, Form: StudioForm, widgetType: STUDIO_WIDGET, editorKey: 'rvtoolsVideoStudio',
+                className: 'rv-video-studio', label: 'Video Timeline Studio', fillHeight: true, minHeight: 560,
+                captureWheel: captureEditorWheel, onDispose: node => controllers.delete(node),
+            });
+            c.widget.options.socketless = true;
+            controllers.set(node, c);
+            return { widget: c.widget, minWidth: 800, minHeight: 650 };
+        }, [WIDGET]: (node, name, input) => {
             const c = new ConfigurationPanel(node, name, input[1], {
                 State: CreatorState, Form: CreatorForm, widgetType: WIDGET, editorKey: 'rvtoolsTimelineCreator',
                 className: 'rv-creator', label: 'Video Timeline Creator', fillHeight: true, minHeight: 470,
@@ -150,7 +165,7 @@ app.registerExtension({
         } };
     },
     beforeRegisterNodeDef(type, data) {
-        if (data.name !== ID) return;
+        if (data.name !== ID && data.name !== STUDIO) return;
         const removed = type.prototype.onRemoved;
         type.prototype.onRemoved = function (...args) {
             controllers.get(this)?.dispose();

@@ -6,7 +6,7 @@ def register(root):
 
     from ..core.downloads import initialize_endpoints
     from ..core.models.diffusion.configuration_endpoints import register_configuration_endpoints
-    from .routes import llm, media, migration, models, workspace
+    from .routes import llm, media, migration, models, wd14, workspace
 
     server = PromptServer.instance
     if getattr(server, "_rvtools_routes", False):
@@ -19,4 +19,5 @@ def register(root):
     initialize_endpoints()
     register_configuration_endpoints(server.routes)
     llm.initialize_endpoints()
+    server.routes.post("/rvtools/wd14/training")(wd14.training)
     server._rvtools_routes = True

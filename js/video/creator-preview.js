@@ -3,6 +3,12 @@ import { api } from '../comfy/index.js';
 import { element as el } from '../panels/panel-controls.js';
 import { button, describe } from './creator-help.js';
 
+export function canMatchFootage(c) {
+    const motion = c.planning?.motion?.[c.planning.model];
+    return c.studio && !c.run && motion?.match_fps && motion.guide !== 'Prepared control video'
+        && c.media.some(m => m.kind === 'video' && !m.missing);
+}
+
 export function previewOptions(form) {
     const options = { preview: 'Timeline edit' };
     if (!form.videos.length) return options;
@@ -10,10 +16,12 @@ export function previewOptions(form) {
     const saved = run?.source_guidance?.prepared_guide;
     if (saved) {
         options.preview_guide = 'Saved guide';
+        if (preprocess?.remove_background && form.config.prepared?.foreground) options.preview_foreground = 'Foreground';
         const originals = form.config.original_media?.filter(m => m.kind === 'video') ?? [];
         if (!originals.length || !originals.every(m => m.file)) return options;
     }
     options.preview_video = 'Original footage';
+    if (canMatchFootage(form.config)) options.preview_matched = 'Matched footage';
     if (preprocess?.remove_background) options.preview_foreground = 'Foreground';
     if (!saved && preprocess?.prepare_guide && form.controller.spec.planning.guides[planning?.model]) {
         options.preview_guide = 'Motion guide';
@@ -21,11 +29,29 @@ export function previewOptions(form) {
     return options;
 }
 
+// Automatic H3 uses RGB footage without a visual target and outlines with one.
+// Ignore sound fields and keep the guide when only the wording changes.
+export function automaticGuideTarget(c) {
+    const model = c.planning?.model;
+    if (c.run || model !== 'H3 video to video' || c.planning.motion?.[model]?.guide !== 'Automatic') return null;
+    const visual = text => !!text?.split(/^[ \t]*(?:overall_soundscape|non_diegetic_music)[ \t]*:/im, 1)[0].trim();
+    if (visual(c.direction) || c.shots.some(s => visual(s.prompt))) return true;
+    const pictures = new Set(c.media.filter(m => m.kind === 'image' && !m.missing).map(m => m.id));
+    return c.shots.length ? c.shots.some(s => pictures.has(s.image)) : !!(c.pending_images?.length ?? pictures.size);
+}
+
 export function reviewKey(c) {
     // Prompt drafting and locking leave an otherwise valid movie available.
-    return JSON.stringify([c.planning?.model, c.planning?.guidance, c.preprocess, c.planning?.motion[c.planning.model]?.guide,
-        c.resolution, c.aspect, c.image_fit, c.width, c.height, c.media, c.video.audio,
+    const motion = c.planning?.motion?.[c.planning.model];
+    return JSON.stringify([c.planning?.model, c.planning?.guidance, c.preprocess, motion?.guide, motion?.match_fps, motion?.scail_pose, automaticGuideTarget(c),
+        c.resolution, c.aspect, c.image_fit, c.width, c.height, c.media, c.prepared, c.video.audio, c.tail_trim,
         c.audio.master, c.audio.soundtrack, c.audio.fit, c.transition, c.shots.map(s => [s.duration, s.image, s.transition])]);
+}
+
+export function seekVideo(video, seconds) {
+    // Chromium can truncate twice when converting currentTime to microseconds.
+    // Seek just inside the requested frame without moving the editor's cut.
+    video.currentTime = seconds > 0 ? seconds + 2e-6 : 0;
 }
 
 function player(form, preview) {
@@ -54,7 +80,7 @@ function player(form, preview) {
         form.select(form.atTime());
     };
     video.onloadedmetadata = () => {
-        if (current() && form.position > 0) video.currentTime = form.position;
+        if (current() && form.position > 0) seekVideo(video, form.position);
     };
     video.onerror = () => {
         if (current()) form.status.textContent = 'The preview could not be opened. Use Build preview to refresh it.';
@@ -63,7 +89,7 @@ function player(form, preview) {
     return video;
 }
 
-export function previewPanel(form) {
+export function previewPanel(form, liveImage = null) {
     const preview = form.ui.preview;
     const panel = el('div', 'ct-monitor ct-stack'), bar = el('div', 'ct-line');
     const switcher = describe(el('select'), 'Choose the edit, original footage or a processed video. Run to Creator to build the preview with sound.');
@@ -88,7 +114,9 @@ export function previewPanel(form) {
         : 'Local preview'), el('span', 'ct-grow'), switcher);
     const screen = el('div', 'ct-screen');
     form.player = form.video = null;
-    if (preview && !form.referenceOnly) {
+    if (liveImage) {
+        screen.append(liveImage);
+    } else if (preview && !form.referenceOnly) {
         form.player = player(form, preview);
         screen.append(form.player);
     } else {
@@ -103,13 +131,13 @@ export function previewPanel(form) {
     describe(scrub,'Seek to a specific frame of the timeline.');
     scrub.oninput = () => {
         form.pausePreview();
-        form.seek(Math.ceil(scrub.valueAsNumber * 1e6 / form.fps) / 1e6);
+        form.seek(scrub.valueAsNumber / form.fps);
         form.select(form.atTime()); form.follow();
     };
     const transport = el('div','ct-transport');
     const play = button('▶','Play or pause locally without queuing a render.',() => form.play(),'Play');
     play.className = 'ct-primary';
-    play.disabled = !form.total || !form.player && !form.referenceOnly && ['preview_guide','preview_foreground'].includes(form.previewAction);
+    play.disabled = !!liveImage || !form.total || !form.player && !form.referenceOnly && ['preview_guide','preview_foreground','preview_matched'].includes(form.previewAction);
     form.setPlaying = playing => {
         form.playing = playing;
         play.textContent = playing ? 'Ⅱ' : '▶';
@@ -143,12 +171,13 @@ export function seekPreview(form, time, index, fromPlayer) {
     form.arrows[1].disabled = index < 0 || index >= shots.length-1;
     form.frameLabel.textContent = 'Frame ' + frame;
     if (form.player) {
-        if (!fromPlayer && form.player.readyState) form.player.currentTime = time;
+        if (!fromPlayer && form.player.readyState) seekVideo(form.player, time);
         return;
     }
+    if (!form.video) return; // The sampler owns the screen during Live.
     const shot = shots[form.referenceOnly ? form.index : index], src = form.url(form.config.media.find(m => m.id === shot?.image));
     const mode = form.referenceOnly ? 'reference' : form.previewAction;
-    const processed = mode === 'preview_foreground' || mode === 'preview_guide'
+    const processed = mode === 'preview_foreground' || mode === 'preview_guide' || mode === 'preview_matched'
         || (mode === 'preview_video' && !!form.config.run?.source_guidance?.prepared_guide);
     const showVideo = !form.referenceOnly && !processed && form.videoLength && (mode === 'preview_video' || !src);
     form.image.hidden = processed || !src || !!showVideo;

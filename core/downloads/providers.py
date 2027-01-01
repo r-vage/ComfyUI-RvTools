@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
 import uuid
 from pathlib import Path
@@ -104,6 +106,12 @@ def _root_id(category: str, index: int) -> str:
     return f"{category}:{index}"
 
 
+def root_identity(root: Path) -> str:
+    # Bind local queue entries to the resolved folder without exposing absolute
+    # paths or including machine-specific details in portable bundles.
+    return hashlib.sha256(os.fsencode(os.path.normcase(root.resolve()))).hexdigest()
+
+
 def get_destination_categories() -> list[dict[str, Any]]:
     output_root = Path(folder_paths.get_output_directory()).resolve()
     models_root = Path(folder_paths.models_dir).resolve()
@@ -148,6 +156,7 @@ def get_destination_categories() -> list[dict[str, Any]]:
             public_roots.append(
                 {
                     "id": _root_id(category, index),
+                    "identity": root_identity(root),
                     "index": index,
                     "label": label,
                 },
@@ -211,10 +220,6 @@ def extension_compatible(extension: str, category: str) -> bool:
         )
     if extension == ".gguf":
         return category in _GGUF_CATEGORIES
-    if extension == ".pth" and category == "upscale_models":
-        return True
-    if extension == ".pt" and category == "embeddings":
-        return True
     if extension == ".onnx" and category in {"detection", "audio_encoders"}:
         return True
     if extension in _LEGACY_EXTENSIONS:
@@ -222,9 +227,25 @@ def extension_compatible(extension: str, category: str) -> bool:
     return False
 
 
-def compatible_categories(filename: str) -> list[str]:
+def compatible_categories(filename: str, categories=None) -> list[str]:
     extension = Path(filename).suffix.casefold()
-    return [item["id"] for item in get_destination_categories() if extension_compatible(extension, item["id"])]
+    if categories is None:
+        categories = get_destination_categories()
+    return [item["id"] for item in categories if extension_compatible(extension, item["id"])]
+
+
+def _inspection_decorator():
+    inventory = get_destination_categories()
+    formats: dict[str, list[str]] = {}
+
+    def decorate(row: dict[str, Any]) -> dict[str, Any]:
+        filename = row["remote_path"]
+        extension = Path(filename).suffix.casefold()
+        if extension not in formats:
+            formats[extension] = compatible_categories(filename, inventory)
+        return _decorate_row(row, formats[extension].copy())
+
+    return decorate
 
 
 def infer_category(filename: str, provider_type: str, format_name: str) -> tuple[str | None, bool]:
@@ -244,8 +265,7 @@ def infer_category(filename: str, provider_type: str, format_name: str) -> tuple
     return None, False
 
 
-def _decorate_row(row: dict[str, Any]) -> dict[str, Any]:
-    categories = compatible_categories(row["remote_path"])
+def _decorate_row(row: dict[str, Any], categories: list[str]) -> dict[str, Any]:
     suggestion, ambiguous = infer_category(
         row["remote_path"],
         row.get("provider_type", ""),
@@ -356,6 +376,7 @@ def inspect_civitai(locator: str) -> tuple[dict[str, Any], list[dict[str, Any]]]
         key: str(value).casefold() for key, value in (selected or {}).items()
         if key in _CIVITAI_DOWNLOAD_QUERY_KEYS and key != "fileId"
     }
+    decorate = _inspection_decorator()
     for file_data in files:
         if not isinstance(file_data, dict):
             continue
@@ -381,7 +402,7 @@ def inspect_civitai(locator: str) -> tuple[dict[str, Any], list[dict[str, Any]]]
                 for key, value in selectors.items()
             )
         rows.append(
-            _decorate_row(
+            decorate(
                 {
                     "remote_path": name.strip(),
                     "suggested_filename": suggested_filenames.get(
@@ -494,6 +515,7 @@ def inspect_huggingface(locator: str, revision: str | None) -> tuple[dict[str, A
     else:
         entries = api.list_repo_tree(repo_id, recursive=True, expand=False, revision=commit, token=token)
     rows: list[dict[str, Any]] = []
+    decorate = _inspection_decorator()
     for entry in entries:
         if not isinstance(entry, RepoFile):
             continue
@@ -515,7 +537,7 @@ def inspect_huggingface(locator: str, revision: str | None) -> tuple[dict[str, A
             source = "huggingface-git"
             provider_type = "Git blob"
         rows.append(
-            _decorate_row(
+            decorate(
                 {
                     "remote_path": entry.path,
                     "provider": "huggingface",

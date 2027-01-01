@@ -10,7 +10,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .creator_media import audio_length, fit_audio
-from .creator_planner import project
+from .creator_planner import playback_duration, project
+from .creator_state import edges
+from .motion_timing import match_guide_rate
 from .video_helpers import TemporaryVideo, preview_video_file
 from .video_loader import _fit, _normalize_component_audio
 from .video_source_guidance import H3_VIDEO
@@ -32,9 +34,10 @@ def _footage(source):
         yield end, frame
 
 
-def _pixels(sources, boundaries, footage, width, height, image_fit="legacy"):
+def _pixels(sources, boundaries, footage, width, height, image_fit="legacy", *, duration=None):
     """Read trimmed VFR footage once, including elapsed time covered by stills."""
-    duration = footage.timing.duration if footage else 0
+    if duration is None and footage:
+        duration = footage.timing.duration
     with closing(_footage(footage)) as frames:
         until, current = 0, None
         for i, (picture, (start, end)) in enumerate(zip(sources, pairwise(boundaries), strict=True), 1):
@@ -71,21 +74,32 @@ def review_video(state, pictures, video, audio, width, height, fps, *, footage=F
         spans.append(SceneRange(start, VideoTiming(timing.durations[start:end]), row))
     media = video_frame_source(video) if video is not None and any(s is None for s in sources) else None
     family = state.get("planning", {}).get("model")
+    motion = state.get("planning", {}).get("motion", {}).get(family, {})
+    if media and control and motion.get("match_fps") and not state.get("run"):
+        slot = state.get("prepared", {}).get("guide")
+        mode = slot.get("mode") if slot and motion.get("guide") == "Automatic" else motion.get("guide")
+        media = match_guide_rate(media, fps, mode, prepared=bool(slot))
     image_fit = "fit" if family == H3_VIDEO else state.get("image_fit", "legacy")
 
     def pixels():
-        return _pixels(sources, boundaries, media, width, height, image_fit)
+        length = playback_duration(state, media.timing.duration, boundaries[-1], fps) if media else None
+        return _pixels(sources, boundaries, media, width, height, image_fit, duration=length)
 
     # Keep supported rates and channel layouts. The muxer trims or pads the
     # final block and can repeat a short recording without duplicating it.
-    if audio is not None and audio["sample_rate"] not in (av.Codec("aac", "w").audio_rates or ()):
-        duration = min(audio_length(audio), timing.duration)
-        audio = _normalize_component_audio(fit_audio(audio, duration, "trim"), duration)
+    edit_duration = edges(shots)[-1]
+    if audio is not None:
+        if state["audio"]["fit"] == "trim":
+            audio = fit_audio(audio, edit_duration, "trim")
+        if audio["sample_rate"] not in (av.Codec("aac", "w").audio_rates or ()):
+            duration = min(audio_length(audio), edit_duration)
+            audio = _normalize_component_audio(fit_audio(audio, duration, "trim"), duration)
     fd, path = tempfile.mkstemp(prefix="RvToolsCreatorReview_", suffix=".mp4", dir=folder_paths.get_temp_directory())
     os.close(fd)
     try:
         encode_timed_video(pixels() if control else scene_pixels(pixels, spans), timing, audio, path, width=width, height=height,
-                           crf=23, preset="veryfast", repeat_audio=state["audio"]["fit"] == "repeat")
+                           crf=23, preset="veryfast", repeat_audio=state["audio"]["fit"] == "repeat",
+                           audio_duration=edit_duration)
         owner, file = preview_video_file(TemporaryVideo(path))
         return owner, {"file": file, "boundaries": boundaries, "audio": audio is not None,
                        "footage": footage and media is not None}

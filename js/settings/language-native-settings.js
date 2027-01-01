@@ -109,18 +109,17 @@ export function bindSettings(node, group) {
             && (system?.input?.link != null || String(system?.widget.value ?? '').trim().length > 0);
         const gguf = ['gguf', 'llamacpp'].includes(current?.backend) && current.origin !== 'text_encoders';
         const task = group.fields.get('task');
-        // Inactive specialized-model tasks retain a display value, so Nodes 2.0
-        // does not mark an intentionally disabled control as an invalid choice.
-        choices('task', direct ? ['Direct Chat'] : specialized ? [task.widget.value] : current ? tasks?.map(item => item.name) : null, userDriven);
-        if (direct && group.own.has('task') && task.input?.link == null && task.widget.value !== 'Direct Chat') {
-            task.widget.value = 'Direct Chat'; task.widget.callback?.('Direct Chat');
-        }
+        // The loader applies Direct Chat only when the resolved system prompt
+        // contains text. Keep the saved task for cleared or empty linked prompts.
+        const inactive = Boolean(direct || specialized);
+        choices('task', inactive ? [task.widget.value] : current ? tasks?.map(item => item.name) : null, userDriven);
         if (group.own.has('result_format')) {
-            const selected = current && tasks?.find(item => item.name === task.widget.value || item.id === task.widget.value);
+            const effective = direct ? 'builtin.direct-chat' : task.widget.value;
+            const selected = current && tasks?.find(item => item.name === effective || item.id === effective);
             choices('result_format', selected?.formats ?? ['Task default'], userDriven && !!selected);
         }
         choices('quantization', clean(current?.quantizations), userDriven && gguf);
-        disabled('task', Boolean(direct || specialized));
+        disabled('task', inactive);
         disabled('quantization', !gguf);
         node.setDirtyCanvas?.(true, true);
     }

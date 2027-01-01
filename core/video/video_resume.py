@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import uuid4
 
+from . import studio_clips
 from .frame_timeline import FrameChunk, FrameTimeline
 from ..image.image_helpers import unwrap_value
 from .minimax_h3_clips import H3ClipPlan
@@ -49,6 +50,9 @@ def plan_ranges(plan):
     if isinstance(plan, H3ClipPlan):
         ranges = [(clip.start, clip.keep) for clip in plan.clips]
         kind, fps = "clips", 24
+    elif studio_clips.is_studio_clip(plan):
+        ranges = studio_clips.ranges(plan)
+        kind, fps = "clips", plan["fps"]
     elif is_guided(plan):
         family = plan.get("family")
         fps = GUIDED_FPS.get(family)

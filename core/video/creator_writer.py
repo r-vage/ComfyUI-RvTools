@@ -1,6 +1,7 @@
 """One-way shot requests for the embedded writer or a connected Smart LM branch."""
 from bisect import bisect_left
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import partial
 from itertools import pairwise
 import json
@@ -16,34 +17,38 @@ from ..scene.scene_analysis import (
     target_shot_instruction,
 )
 from ..scene.scene_motion_text import visible_motion
-from .creator_preprocessing import analysis_mask, analysis_source
-from .creator_state import VIDEO_DESCRIPTION, edges
+from . import ltx_timeline, wan_native
+from .creator_planner import playback_duration, project
+from .creator_preprocessing import analysis_mask, analysis_source, working_fps
+from .creator_state import VIDEO_DESCRIPTION, edges, footage_duration
 from .video_stream import video_frame_source
 
 ANALYSIS = {"analyze", "changed", "inspect"}
+IMAGE_DESCRIPTION = "builtin.detailed-description"
 LIP_SYNC = ("H3 lip-sync", "WAN InfiniteTalk")
 WRITING = ANALYSIS | {"generate", "missing", "rewrite", "draft"}
 WRITER_DEFAULTS = {"context_size": 8192, "max_tokens": 4096}
 _MOTION_INSTRUCTIONS = (
-    "Describe only what is visible inside this crop. Check the actual frame edges first. "
-    "A face filling the frame is a close-up. Mention a gesture only when you see it happen. "
-    "Write one or two short affirmative sentences in performance_prompt. Give the starting head angle, "
-    "gaze and hand positions once, then visible changes such as a blink or brow lift. "
+    "Describe only what is visible inside this crop. Start with one short sentence about the exact "
+    "framing using body landmarks and frame edges. Omit the background from every field. "
+    "Then give the existing pose, observed gestures in order and the camera path. "
     "Leave articulation to the recording. Omit whole-face expression labels and directions to freeze "
     "the face, keep a pose or remain still. Reserve static for the camera. "
     "Leave everything outside the crop and all missing or uncertain details "
     "out of that paragraph. Use uncertainties for limitations. A cut is not a gesture."
 )
 _TARGET_INSTRUCTIONS = (
-    " In target_prompt, start with the observed framing and action. Weave two or three supplied target "
-    "traits that fit this crop into the same description. Use only those traits for appearance. "
-    "Keep the gesture and its ending. Omit mouth movement, facial holds, the portrait pose, opinions and mood."
+    " Start target_prompt with the same opening crop. Next give one target detail visible inside it, "
+    "then the pose, action and ending from the footage. Keep hidden features hidden. "
+    "Omit mouth movement, facial holds, the portrait pose, both backgrounds, opinions and mood."
 )
 
 
 def matching_task(family):
-    if family.startswith("WAN"):
+    if family in wan_native.FPS or family.startswith("WAN"):
         return "builtin.wan-2-2-scene-5s"
+    if family == ltx_timeline.FAMILY:
+        return "builtin.ltx-2-3-i2v"
     if "H3" in family:
         return "builtin.minimax-h3-scene"
     return "builtin.refine-expand-prompt"
@@ -56,8 +61,18 @@ def sample_shots(video, state, selected):
 def _sample(state, selected, video, transform):
     source = video_frame_source(video)
     times = (*source.timing.timestamps, source.timing.duration)
-    cuts = edges(state["shots"])
-    frames = [bisect_left(times, t * times[-1] / cuts[-1]) for t in cuts]
+    length = footage_duration(state, times[-1])
+    fps = working_fps(state)
+    interval = Fraction(1, fps) if fps else None
+    if fps and all(step == interval for step in source.timing.durations):
+        # Match the frame shown at each shot start, including when a partial
+        # final frame makes the working file slightly longer than the edit.
+        cuts = project(state["shots"], fps)
+        step = playback_duration(state, times[-1], cuts[-1], fps) * fps / cuts[-1]
+        frames = [int(t * step) for t in cuts[:-1]] + [bisect_left(times, length)]
+    else:
+        cuts = edges(state["shots"])
+        frames = [bisect_left(times, t * length / cuts[-1]) for t in cuts]
     if any(a >= b for a, b in pairwise(frames)):
         raise ValueError("A shot has no source frame. Adjust cuts before analysis.")
     ranges = _scene_ranges(frames, times)
@@ -86,7 +101,7 @@ class Writer:
             if not footage:
                 if getattr(get_task(task), "handler", None) == "scene_transfer":
                     raise ValueError("Add a video and enable Describe to combine its motion with the assigned picture.")
-                task = "builtin.detailed-description"
+                task = IMAGE_DESCRIPTION
         elif self.action == "rewrite":
             task = "builtin.refine-expand-prompt"
         else:
@@ -152,7 +167,9 @@ class Writer:
         analyze = self.action in ANALYSIS
         footage = analyze and self.video is not None and self.state["video"]["describe"]
         parameters = self.parameters(analyze, footage)
-        handler = get_task(parameters["task"]).handler if footage else None
+        definition = get_task(parameters["task"]) if footage else None
+        handler = definition.handler if definition else None
+        raw = bool(definition and definition.raw_output)
         transfer = handler == "scene_transfer"
         motion = handler in ("scene_motion", "scene_transfer")
         if transfer:
@@ -170,7 +187,10 @@ class Writer:
                 if jobs:
                     source, prompt = get_scene_job(jobs, index)
                     foreground = analysis_mask(self.state)
-                    if motion or foreground:
+                    if raw:
+                        # The task supplies its own instructions. Keep scene IDs in the writer.
+                        prompt = self.state.get("brief", "")
+                    elif motion or foreground:
                         context = json.loads(prompt)
                         if motion:
                             # The general scene checklist primes the model to invent off-camera gestures.
@@ -198,7 +218,7 @@ class Writer:
                 result = generate(request)
                 ui.update(result.ui or {})
                 replies = result.result[0].fields()[4]
-                if jobs:
+                if jobs and not raw:
                     observations = collect_scene_description(jobs, index, replies, observations)
                     records = observations[-1]["observations"]
                     if transfer:

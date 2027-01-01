@@ -18,8 +18,10 @@ from typing import Any, Optional
 
 import torch  # type: ignore
 
+from .common import clean_model_output, final_answer, strip_thinking_tags
 from .generation_control import token_stopping_kwargs
 from .image_inputs import sequence_request
+from .prompt_flow import raw_answer
 from ..runtime.logger import log
 
 _LOG_PREFIX = "Transformers"
@@ -72,6 +74,7 @@ import re
 from typing import Tuple, List
 from PIL import Image  # type: ignore
 
+from .vision_inputs import prepared
 from ..detection.vlm_detection import (
     tensor_to_pil,
     smart_resize_for_vlm,
@@ -121,7 +124,7 @@ def _prepare_vlm_image(
 
     if isinstance(image, tuple):
         # Independent references have already been preprocessed for Magic Prompt.
-        pictures = [tensor_to_pil(batch[0]) for batch in image]
+        pictures = [prepared(batch).pil() for batch in image]
         return pictures[0], pictures if len(pictures) > 1 else None, pictures[0].size
 
     # Handle video frames (multiple images in batch dimension)
@@ -141,14 +144,10 @@ def _prepare_vlm_image(
             f_resized, _ = smart_resize_for_vlm(f, max_pixels=max_pixels)
             frames.append(f_resized)
 
-    # Single image
-    image_pil = tensor_to_pil(image) if image is not None else None
-    if image_pil is not None:
-        if original_size is None:
-            original_size = (image_pil.width, image_pil.height)
-        image_pil, _ = smart_resize_for_vlm(image_pil, max_pixels=max_pixels, factor=1)
-
-    return image_pil, frames, original_size
+    if image is None:
+        return None, None, None
+    item = prepared(image)
+    return item.pil(max_pixels), frames, original_size or item.original_size
 
 
 def _parse_vlm_prompt(prompt: str) -> Tuple[Optional[str], str]:
@@ -245,6 +244,32 @@ def _apply_vlm_chat_template(processor, messages: list, **template_kwargs) -> st
 # ==============================================================================
 # PER-FAMILY POST-PROCESSING
 # ==============================================================================
+
+
+def _decode_raw(decoder, tokens, model, options) -> str:
+    """Keep special tokens inside the answer. Only trim generation stops and padding at the end."""
+    config = getattr(model, "generation_config", None)
+    # A tokenizer may also pad a returned sequence with its own pad ID
+    # when generate() was given EOS as the fallback pad token.
+    endings = {getattr(decoder, "pad_token_id", None)}
+    for key in ("eos_token_id", "pad_token_id"):
+        ids = options.get(key)
+        if ids is None:
+            ids = getattr(config, key, None)
+        if ids is None:
+            ids = getattr(decoder, key, None)
+        if isinstance(ids, (list, tuple)):
+            endings.update(ids)
+        elif ids is not None:
+            endings.add(ids)
+    while len(tokens) and int(tokens[-1]) in endings:
+        tokens = tokens[:-1]
+    return decoder.decode(tokens, skip_special_tokens=False, clean_up_tokenization_spaces=False)
+
+
+def _raw_completion(text: str, prompt: str) -> str:
+    # Decoding starts after the assistant prompt, which can already open reasoning.
+    return final_answer(("<think>" if prompt.rstrip().endswith("<think>") else "") + text)
 
 
 def _post_process_mistral(text: str) -> str:
@@ -765,6 +790,7 @@ def _generate_vlm(
     from . import native_video
 
     native = native_video.current()
+    formatted_text = ""
     if native is not None:
         inputs = native_video.transformers_inputs(smart_lm_instance, messages, native)
     elif use_unified_template:
@@ -950,7 +976,9 @@ def _generate_vlm(
     if decoder is None:
         decoder = getattr(smart_lm_instance, "tokenizer", None)
 
-    if decoder is not None:
+    if decoder is not None and raw_answer.get():
+        raw_text = _decode_raw(decoder, generated_ids, smart_lm_instance.model, gen_kwargs)
+    elif decoder is not None:
         raw_text = decoder.decode(generated_ids, skip_special_tokens=True, clean_up_tokenization_spaces=True).strip()
     else:
         raw_text = ""
@@ -960,21 +988,23 @@ def _generate_vlm(
         )
 
     # ── 9. POST-PROCESS (per-family) ─────────────────────────────────────
+    if raw_answer.get():
+        if native is None and use_unified_template and decoder is not None:
+            # The multimodal processor returns token IDs directly. Inspect only
+            # the assistant prefix, without expanding the image placeholders again.
+            formatted_text = decoder.decode(inputs["input_ids"][0, -16:], skip_special_tokens=False)
+        return _raw_completion(raw_text, formatted_text), {}
     if preserve_json:
         # Magic Prompt owns the entire object, including its "prompt" envelope.
         text = _post_process_mistral(raw_text) if model_type == ModelType.MISTRAL3 else raw_text
         return text, {"raw_output": text}
     if model_type == ModelType.MISTRAL3:
         # Mistral: BPE artifact cleanup + mojibake encoding fixes
-        from .common import clean_model_output
-
         cleaned_text, _ = clean_model_output(_post_process_mistral(raw_text))
         parsed_data = {}
 
     elif model_type == ModelType.QWENVL:
         # Qwen: strip thinking tags + untagged thinking heuristics + detection parsing
-        from .common import clean_model_output
-
         cleaned_text, _ = clean_model_output(raw_text)
         cleaned_text = _strip_untagged_thinking(cleaned_text)
 
@@ -986,8 +1016,6 @@ def _generate_vlm(
 
     else:
         # LLaVA / Mllama: strip thinking tags only
-        from .common import clean_model_output
-
         cleaned_text, _ = clean_model_output(raw_text)
         parsed_data = {}
 
@@ -1101,10 +1129,11 @@ def _generate_florence2(
         raise ValueError("Florence-2 requires an image input")
 
     # Convert tensor to PIL and cap at 2MP to avoid wasting memory
-    image_pil = tensor_to_pil(image) if isinstance(image, torch.Tensor) else image
-    if not image_pil:
-        raise ValueError("Failed to convert image to PIL format")
-    image_pil, original_size = smart_resize_for_vlm(image_pil, max_pixels=VLM_MAX_PIXELS_GENERIC, factor=1)
+    if isinstance(image, torch.Tensor):
+        item = prepared(image)
+        image_pil, original_size = item.pil(VLM_MAX_PIXELS_GENERIC), item.original_size
+    else:
+        image_pil, original_size = smart_resize_for_vlm(image, max_pixels=VLM_MAX_PIXELS_GENERIC, factor=1)
     resized_size = (image_pil.width, image_pil.height)
 
     # Get task prompt token - load from configured Florence tasks when possible
@@ -1570,15 +1599,15 @@ def _generate_llm(
 
         # Decode only the generated tokens (skip input)
         generated_tokens = outputs[0][inputs["input_ids"].shape[1] :]
+        if raw_answer.get():
+            text = _decode_raw(smart_lm_instance.processor, generated_tokens, smart_lm_instance.model, llm_gen_kwargs)
+            return _raw_completion(text, input_text), {}
         text = smart_lm_instance.processor.decode(generated_tokens, skip_special_tokens=True)
 
         # Keep raw output for data (includes thinking tags)
         raw_text = text.strip()
-
         # The template may prefill <think>, leaving only its closing marker in
         # generated text. Use the shared cleanup for both complete and orphan tags.
-        from .common import strip_thinking_tags
-
         cleaned_text, _ = strip_thinking_tags(text)
 
         # Handle models that output untagged thinking (no <think> tags)

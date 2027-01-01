@@ -37,7 +37,9 @@ def preview(reference, user="", *, direct_system=""):
             "name": task.name,
             "system": system,
             "user": user_message(task, user, template=config["instruction_template"]),
-            "stages": preview_stages(task, user),
+            "raw_output": task.raw_output,
+            "measure_framing": task.measure_framing,
+            "stages": {} if task.raw_output else preview_stages(task, user),
             "operation": task.florence_token,
             "revision": task.revision,
         }

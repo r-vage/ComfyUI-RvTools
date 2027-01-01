@@ -1,7 +1,9 @@
 /** The left pane edits the project. The right pane always shows the corresponding media. */
 import { app, api } from '../comfy/index.js';
+import { enableCanvasPan } from '../panels/editor-pan.js';
 import { element as el } from '../panels/panel-controls.js';
 import { SizeControls } from '../panels/panel-size-controls.js';
+import { BrowserTextSizes } from '../panels/panel-text-layout.js';
 import { panelConnected } from '../panels/panel-pipe.js';
 import { button, describe } from '../video/creator-help.js';
 import { fetchModelList, fetchModelEntry, fetchModelTasks } from '../llm/metadata.js';
@@ -15,6 +17,23 @@ const line = (...children) => {
 };
 const countText = (n, kind) => n + ' ' + kind + (n === 1 ? '' : 's');
 const note = text => el('div', 'rv-panel-note', text);
+
+function panArea(target, event) {
+    if (target.matches('.stage > img')) {
+        // The centered, contained image occupies only part of its element.
+        const { naturalWidth, naturalHeight } = target;
+        if (!naturalWidth || !naturalHeight) return false;
+        const r = target.getBoundingClientRect();
+        const scale = Math.min(r.width / naturalWidth, r.height / naturalHeight);
+        return Math.abs(event.clientX - r.left - r.width / 2) > naturalWidth * scale / 2 ||
+            Math.abs(event.clientY - r.top - r.height / 2) > naturalHeight * scale / 2;
+    }
+    return target.matches(
+        '.top, .bottom, .status, .row, .grow, .settings, .gallery, .takes, .stage, .film, .cs-film, .review, .contact, ' +
+        '.workspace :is(.block, .pair, .stack, .heading, h3, details), .stack > strong'
+    );
+}
+
 const labels = {
     description: 'Manual description',
     single: 'Single prompt', manual: 'Manual prompt list', planner: 'Automatic Shot Planner',
@@ -32,6 +51,7 @@ export class StudioForm {
     constructor(controller) {
         this.controller = controller;
         this.root = controller.root;
+        this.textSizes = new BrowserTextSizes('CharacterStudio');
         this.saved = controller.value();
         this.brush = 'rectangle';
         this.strokeSize = .06;
@@ -126,6 +146,7 @@ export class StudioForm {
         if (this.events && !this.events.signal.aborted) return;
         this.events = new AbortController();
         const signal = this.events.signal;
+        enableCanvasPan(this, signal, panArea);
         this.unregister = onLanguageRegistryChanged(() => this.render());
         const finish = (job, output, stopped = '') => {
             if (output.runs) {
@@ -319,7 +340,10 @@ export class StudioForm {
     }
     text(obj, key, title, tip, rows = 0, onChange) {
         const control = el(rows ? 'textarea' : 'input'); control.value = obj[key] ?? '';
-        if (rows) control.rows = rows;
+        if (rows) {
+            control.rows = rows;
+            this.textSizes.attach(control, key);
+        }
         if (key === 'name') control.maxLength = 200;
         control.oninput = () => this.edit(() => {
             if (onChange && obj[key]?.trim() !== control.value.trim()) onChange();
@@ -506,8 +530,10 @@ export class StudioForm {
         return footer;
     }
     render() {
-        this.listen(); this.sizes?.dispose(); this.sizes = null; this.redraw = null;
+        this.textSizes.disconnect();
+        this.sizes?.dispose(); this.sizes = null; this.redraw = null;
         renderStudio(this);
+        this.listen();
     }
     restore() {
         this.saved = this.controller.value();
@@ -516,6 +542,7 @@ export class StudioForm {
         this.status.textContent = this.message;
     }
     dispose() {
+        this.textSizes.disconnect();
         collapse(this, true);
         this.current = this.runs = null;
         this.review = this.compare = this.showReference = this.drawing = false;

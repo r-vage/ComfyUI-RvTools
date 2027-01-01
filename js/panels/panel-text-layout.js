@@ -1,5 +1,56 @@
 /** Persist native text-field resize handles without watching canvas geometry. */
 const savedHeight = (value, minimum) => Number.isFinite(value) && value >= minimum ? value : minimum + 1;
+const inlineHeight = input => input.style.height.endsWith('px') ? parseFloat(input.style.height) : NaN;
+
+// Browser preferences use fixed field names, never node, run or shot IDs.
+const browserHeights = new Map();
+const pending = new Set();
+let timer;
+function browserHeight(key) {
+    if (!browserHeights.has(key)) {
+        let value;
+        try { value = Number(localStorage.getItem(key)); } catch { /* Storage can be disabled. */ }
+        browserHeights.set(key, Number.isInteger(value) && value > 0 && value <= 4096 ? value : 0);
+    }
+    return browserHeights.get(key);
+}
+function flushHeights() {
+    clearTimeout(timer);
+    window.removeEventListener('pagehide', flushHeights);
+    try {
+        for (const key of pending) localStorage.setItem(key, String(browserHeights.get(key)));
+    } catch { /* Keep the in-memory preference when storage is unavailable. */ }
+    pending.clear();
+}
+function rememberHeight(key, height) {
+    const value = Math.min(4096, Math.round(height));
+    if (value === browserHeight(key)) return;
+    browserHeights.set(key, value);
+    if (!pending.size) window.addEventListener('pagehide', flushHeights);
+    pending.add(key);
+    clearTimeout(timer);
+    timer = setTimeout(flushHeights, 150);
+}
+
+// Keep presentation-only changes out of graph history and render submissions.
+export class BrowserTextSizes {
+    constructor(editor) {
+        this.prefix = `RvTools.${editor}.TextHeight.`;
+        this.observer = new MutationObserver(records => {
+            for (const { target } of records) {
+                const height = inlineHeight(target);
+                if (Number.isFinite(height) && height > 0) rememberHeight(this.prefix + target.dataset.field, height);
+            }
+        });
+    }
+    attach(input, field) {
+        input.dataset.field = field;
+        const height = browserHeight(this.prefix + field);
+        if (height) input.style.height = `${height}px`;
+        this.observer.observe(input, { attributes: true, attributeFilter: ['style'] });
+    }
+    disconnect() { this.observer.disconnect(); }
+}
 
 export class TextFieldSizes {
     constructor(controller, { bounded = false, minHeight = 64 } = {}) {
@@ -14,7 +65,7 @@ export class TextFieldSizes {
             if (controller.disposed || controller.invalid) return;
             const heights = {};
             for (const { target } of records) {
-                const height = target.style.height.endsWith('px') ? parseFloat(target.style.height) : NaN;
+                const height = inlineHeight(target);
                 const field = target.dataset.field;
                 if (bounded) {
                     if (Number.isFinite(height) && height > 0) this.resize(target, height);

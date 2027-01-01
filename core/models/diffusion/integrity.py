@@ -340,11 +340,14 @@ def sha256_for(
         if not resolved.is_file() or not os.access(resolved, os.R_OK):
             return None
         state = _stat_identity(resolved)
-        with _HASH_CACHE_LOCK:
-            cached = _HASH_CACHE.get(state)
-            if cached:
-                _HASH_CACHE.move_to_end(state)
-                return cached
+        # A provider verification must read the bytes even if a prior lookup
+        # cached a sidecar under this size, mtime and inode.
+        if use_sidecar:
+            with _HASH_CACHE_LOCK:
+                cached = _HASH_CACHE.get(state)
+                if cached:
+                    _HASH_CACHE.move_to_end(state)
+                    return cached
 
         metadata_digest = _read_metadata(resolved, state) if use_sidecar else None
         if metadata_digest:
@@ -435,6 +438,7 @@ def write_expected(
     folder_role: str | None = None,
     relative_path: str | None = None,
     source: dict[str, str] | None = None,
+    replace_artifact: bool = False,
 ) -> bool:
     if not path or (air is None and sha256 is None and precision is None and source is None):
         return False
@@ -459,7 +463,12 @@ def write_expected(
                 raise JsonStoreError("Unsupported expected-metadata version")
             # An explicit hash check can create the first RvTools record. Keep
             # the validated provider of the same artifact, without copying private fields.
-            if not payload and sha256 and source is None and air is None:
+            same_digest = bool(sha256 and _valid_sha256(payload.get("sha256"))
+                               and payload["sha256"].strip().lower() == sha256.strip().lower())
+            if replace_artifact and payload and not same_digest:
+                for field in ("air", "source", "precision"):
+                    payload.pop(field, None)
+            elif not payload and sha256 and source is None and air is None:
                 selected = None
                 if folder_role and relative_path:
                     selected = ResolvedModelFile(folder_role, relative_path, resolved, reference_type)
@@ -471,6 +480,8 @@ def write_expected(
                         payload["source"] = provider
                         if provider["provider"] == "civitai":
                             payload["air"] = provider["reference"]
+                    if isinstance(previous.get("precision"), str):
+                        payload["precision"] = previous["precision"]
             payload["version"] = _METADATA_VERSION
             payload["size"] = stat_result.st_size
             payload["mtime_ns"] = stat_result.st_mtime_ns

@@ -100,7 +100,11 @@ class VideoTiming:
 def join_timing(parts):
     durations, spans = [], []
     for identity, timing in parts:
-        spans.append((str(identity), len(durations), len(timing)))
+        if timing.spans:
+            # A single flattened file may itself contain several source clips.
+            spans.extend((f"{identity}/{key}", len(durations) + start, count) for key, start, count in timing.spans)
+        else:
+            spans.append((str(identity), len(durations), len(timing)))
         durations.extend(timing.durations)
     return VideoTiming(tuple(durations), tuple(spans))
 
@@ -133,6 +137,7 @@ def encode_timed_video(
     lossless=False,
     alpha=False,
     repeat_audio=False,
+    audio_duration=None,
 ):
     # Stream pixels; only the explicitly requested IMAGE output allocates a batch.
     if not isinstance(timing, VideoTiming):
@@ -176,6 +181,7 @@ def encode_timed_video(
             if waveform.ndim != 3 or waveform.shape[0] != 1 or waveform.shape[1] not in (1, 2) or rate < 1:
                 raise ValueError("Audio must have shape [1, 1 or 2, samples] and a positive sample rate")
             waveform = waveform[0]
+            audio_end = round(audio_duration * rate) if audio_duration is not None else None
             sound = container.add_stream("pcm_f32le" if lossless else "aac", rate=rate)
             sound.layout = "mono" if waveform.shape[0] == 1 else "stereo"
 
@@ -188,11 +194,14 @@ def encode_timed_video(
                 check_media_interrupt()
                 count = min(4096, target - samples_written)
                 data = np.zeros((waveform.shape[0], count), dtype=np.float32)
-                available = max(0, min(count, waveform.shape[-1] - samples_written))
-                if repeat_audio and available < count and waveform.shape[-1]:
+                # The last video frame can extend past the edit. Never read or
+                # loop audio into that fractional gap, even inside a PCM block.
+                active = count if audio_end is None else max(0, min(count, audio_end - samples_written))
+                available = max(0, min(active, waveform.shape[-1] - samples_written))
+                if repeat_audio and available < active and waveform.shape[-1]:
                     # Wrap only this PCM block, even for long edits with a very short loop.
-                    indices = np.arange(samples_written, samples_written + count) % waveform.shape[-1]
-                    data[:] = waveform.numpy()[:, indices]
+                    indices = np.arange(samples_written, samples_written + active) % waveform.shape[-1]
+                    data[:, :active] = waveform.numpy()[:, indices]
                 elif available:
                     data[:, :available] = waveform[:, samples_written : samples_written + available].numpy()
                 frame = av.AudioFrame.from_ndarray(data, format="fltp", layout=sound.layout.name)

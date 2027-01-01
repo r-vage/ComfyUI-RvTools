@@ -64,21 +64,25 @@ Click **Add Selected to Queue** in Files. Open **Queue**, select the jobs and ch
 1. **Start Selected**　Tick the jobs you want, then start them. A ready job has a destination but has not started transferring.
 2. **Queue**　Switch here after adding files. This list persists when you close the manager.
 3. **Bundles**　Export selected jobs to JSON. Import a bundle to prepare the same files for download on another setup.
-4. **Destination**　Check the folder and relative path together. The checkpoint, VAE and LoRA each go to a different root.
+4. **Destination**　Check the registered folder, relative path and conflict policy together. The checkpoint, VAE and LoRA each go to a different root.
 5. **State and progress**　Follow each transfer here. Refresh Queue reloads the list if you return after a break.
 
 </details>
 
 | What you see | Next action |
 |---|---|
-| Start Selected is disabled | Select only `ready`, `failed` or `cancelled` jobs. Deselect completed or active rows. |
+| Start Selected is disabled | Select only `ready`, `failed` or `cancelled` jobs. Deselect completed or active rows and check for unconfirmed folders. |
+| Unconfirmed folder | Older queues and changes to registered folders can require confirmation. Check the displayed folder and conflict policy, especially **overwrite**. **Confirm folder** records that choice and leaves the job stopped. If the folder is wrong, restore its registration or queue the file again with the correct folder. |
+| Destination busy | Retry after model loading and the prompt queue finish. RvTools keeps the staged data for verification. |
 | A queued or transferring job | **Cancel** stops that job. **Retry** is available after cancellation or failure. |
-| A failed or cancelled job with a retained partial file | Retry to reuse the partial where supported. **Delete Partial** discards it. A retained partial must be discarded before removing the row. |
+| A failed or cancelled job with a retained partial file | Retry the same job to resume where supported. **Delete Partial** discards its unfinished data. A different job can use **rename** to keep both downloads separate. |
+| An older job shows **Recover partial** | Check the folder, filename and partial size. Use **Recover partial** only if you recognize the unfinished file as part of this download. You can then **Retry** or **Delete Partial**. If the file belongs to another download, leave it in place and use a different destination. |
+| A folder is no longer registered | **Remove Selected** forgets the inactive job. Any files in the missing folder stay there. |
 | A completed job | Check the destination and local SHA-256. **Remove Selected** clears the queue record and leaves the downloaded file on disk. |
 | Skipped · existing file matches source | The existing file passed verification and can fill the selected loader field. |
 | Skipped · existing file differs from source | The original file stays in place and the loader field stays unchanged. Add the file again with **rename** to keep both versions. |
 
-**Export Bundle** saves a JSON list of the selected jobs, their sources, destinations and conflict policies. The weights stay on disk. **Import Bundle** adds jobs in the ready state. On another machine, check that the destination folders are registered and review any overwrite policies before starting.
+**Export Bundle** saves up to 128 selected jobs in a JSON file. The 1 MiB request limit includes the import wrapper. For larger selections, export several bundles. The weights stay on disk. **Import Bundle** adds jobs in the ready state using locally registered folders. Review each destination and conflict policy before starting.
 
 ## Fill a loader field
 

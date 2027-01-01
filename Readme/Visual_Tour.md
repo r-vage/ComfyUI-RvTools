@@ -1,6 +1,6 @@
 # Visual tour of RvTools
 
-[Home](../README.md)　/　[Find a node](#find-a-node)　/　[Character Studio](#character-studio)　/　[Timeline Creator](#video-timeline-creator)　/　[Media loaders](#media-loaders)　/　[Model managers](#model-managers)　/　[Walkthroughs](tours/README.md)　/　[Example files](../workflows/README.md)
+[Home](../README.md)　/　[Find a node](#find-a-node)　/　[Character Studio](#character-studio)　/　[Video Timeline Studio](#video-timeline-studio)　/　[Timeline Creator](#video-timeline-creator)　/　[Media loaders](#media-loaders)　/　[Model managers](#model-managers)　/　[Walkthroughs](tours/README.md)　/　[Example files](../workflows/README.md)
 
 Follow the numbered arrows to see what each control changes. The editors below use **Midnight**. Most other previews use **Ocean**. [Choose a theme](Node_Design.md) to match the pictures. Click any screenshot to enlarge it, or open **Read the numbered notes** in a panel guide for the text.
 
@@ -12,6 +12,14 @@ The two pictures show the same shot from different takes. Blue **03** marks the 
 
 [Connect the three nodes](panels/CharacterStudio.md#connect-the-three-nodes) · [Crop a face](panels/CharacterStudio.md#identity) · [Extract an outfit](panels/CharacterStudio.md#wardrobe) · [Compare dressed views](panels/CharacterStudio.md#dressed-views) · [Describe poses](panels/CharacterStudio.md#pose-references) · [Review output](panels/CharacterStudio.md#generation-and-output)
 
+## Video Timeline Studio
+
+The six-second **North Pier** edit has three parts. The wide view in **Take 1** is still in the cut. **Compare** shows the closer **Take 2** on the right. Click **Use take** to keep it, then check where the lighthouse gives way to the waves in part 3.
+
+[![Video Timeline Studio with arrows pointing to Retake part 2, Compare and Use take. The current view is on the left and a closer lighthouse is on the right.](images/controls/video-timeline-studio-pipe.webp)](images/controls/video-timeline-studio-pipe.webp)
+
+[Connect the three nodes](panels/VideoTimelineStudio.md#connect-a-graph) · [Choose a model](tours/VideoTimelineStudio.md#choose-a-render-family) · [Add media](tours/VideoTimelineStudio.md#add-the-reference) · [Plan three shots](tours/VideoTimelineStudio.md#build-three-shots) · [Retake part 2](tours/VideoTimelineStudio.md#retake-the-middle-part) · [Review the cut](tours/VideoTimelineStudio.md#check-the-join-and-send-the-cut) · [Reopen a project](panels/VideoTimelineStudio.md#return-to-a-project)
+
 ## Video Timeline Creator
 
 Open [timeline.json](../workflows/timeline.json), press **Run** and move to frame 48. The left pane holds shot 2’s prompt. The player shows DEPARTURE. The full timeline stays visible when you change tabs.
@@ -21,6 +29,13 @@ Open [timeline.json](../workflows/timeline.json), press **Run** and move to fram
 [Explore the five tabs](panels/Timeline.md#video-timeline-creator-pipe) · [Read the tracks](panels/Timeline.md#reading-the-tracks) · [Pin a prompt](panels/Timeline.md#preview-and-shot-editor) · [Choose a writing task](panels/Timeline.md#smart-lm-setup-in-creator) · [Play the six-second cut](tours/Timeline.md)
 
 ## Media loaders
+
+The filmstrip and **Blend** preserve each source’s proportions. Portraits and squares use the full height of their slots, with the controls beside the picture. The output can have a different shape.
+
+| [Load Video · Blend](panels/Video.md#load-video-pipe) | [Load Image Timeline · Blend](panels/Video.md#load-image-timeline-pipe) |
+|:---|:---|
+| [![A wide ferry clip leads into a portrait lighthouse clip. Both frames fit in the Blend panel.](images/playlist.webp)](images/playlist.webp) | [![A portrait ferry still leads into a wide lighthouse still. The filmstrip also includes a square view of the narrows.](images/controls/load-image-timeline-blend.webp)](images/controls/load-image-timeline-blend.webp) |
+| Use [Build joined preview](tours/Media.md#find-a-starting-frame) to see how both clips fit the output. | Use the [Crop guide](tours/Media.md#frame-stills-for-a-video) to frame each still, then check **Review output**. |
 
 Search for the name ending in **(Pipe)**. The middle node is collapsed in both pictures so you can follow the two `pipe` connections. Skip **Inputs** if you set everything in the editor. Find both helpers under **RvTools → Pipe**.
 
@@ -56,6 +71,7 @@ Choose a name to jump straight to its picture and notes. The [full catalog](Node
 | [**Images**](panels/Images.md) | [Load Image](panels/Images.md#load-image) · [Text Image with FX](panels/Images.md#text-image-with-fx) · [Image with FX](panels/Images.md#image-with-fx) · [Image Resize](panels/Images.md#image-resize) · [Image Filter Adjustments Advanced](panels/Images.md#image-filter-adjustments-advanced) · [Image Comparer](panels/Images.md#image-comparer) · [Image Selector](panels/Images.md#image-selector) · [IO Slice & Dice](panels/Images.md#io-slice--dice) · [Tile Split](panels/Images.md#tile-split) |
 | [**Files and sizes**](panels/Files.md) | [Load Files From Folder](panels/Files.md#load-files-from-folder) · [Smart Folder](panels/Files.md#smart-folder) · [Smart Folder in Video mode](panels/Files.md#smart-folder-in-video-mode) · [Resolution Pipe](panels/Files.md#resolution-pipe) · [Save Images](panels/Files.md#save-images) · [Save Prompt](panels/Files.md#save-prompt) |
 | [**Character Studio**](panels/CharacterStudio.md) | [Inputs and Outputs](panels/CharacterStudio.md#connect-the-three-nodes) · [Character Studio (Pipe)](panels/CharacterStudio.md#character-studio-pipe) · [Identity](panels/CharacterStudio.md#identity) · [Wardrobe](panels/CharacterStudio.md#wardrobe) · [Views](panels/CharacterStudio.md#dressed-views) · [Pose references](panels/CharacterStudio.md#pose-references) · [Generation and output](panels/CharacterStudio.md#generation-and-output) |
+| [**Video Timeline Studio**](panels/VideoTimelineStudio.md) | [Inputs and Outputs](panels/VideoTimelineStudio.md#connect-a-graph) · [Video Timeline Studio (Pipe)](panels/VideoTimelineStudio.md#video-timeline-studio-pipe) · [Motion guides](panels/VideoTimelineStudio.md#reuse-a-foreground-or-motion-guide) · [Render and compare](panels/VideoTimelineStudio.md#render-compare-and-deliver) · [Saved projects](panels/VideoTimelineStudio.md#return-to-a-project) |
 | [**Timeline Creator**](panels/Timeline.md) | [Video Timeline Creator (Pipe)](panels/Timeline.md#video-timeline-creator-pipe) · [Reading the tracks](panels/Timeline.md#reading-the-tracks) · [Preview and shot editor](panels/Timeline.md#preview-and-shot-editor) · [Smart LM setup in Creator](panels/Timeline.md#smart-lm-setup-in-creator) · [Image Timeline Video](panels/Timeline.md#image-timeline-video) |
 | [**Media loaders**](#media-loaders) | [Load Video (Pipe)](panels/Video.md#load-video-pipe) · [Video Inputs and Outputs](panels/Video.md#load-video) · [Load Image Timeline (Pipe)](panels/Video.md#load-image-timeline-pipe) · [Image Timeline Inputs and Outputs](panels/Video.md#load-image-timeline) |
 | [**Video**](panels/Video.md) | [Scene Detector](panels/Video.md#scene-detector) · [Scene Analysis Plan](panels/Video.md#scene-analysis-plan) · [Video Frame Consistency](panels/Video.md#video-frame-consistency) · [Upscale Video](panels/Video.md#upscale-video) · [Save Video with Generation Data](panels/Video.md#save-video-with-generation-data) |
@@ -95,4 +111,4 @@ To read a sign, choose OCR. To find the position of its letters, use Smart Detec
 
 [Read the loader notes](panels/Vision.md#smart-lm-loader) · [Edit a task](panels/Vision.md#smart-lm-task-editor) · [Smart Detection (Pipe)](panels/Vision.md#smart-detection-pipe) · [Compare the results](tours/Vision.md)
 
-[↑ Find a node](#find-a-node)　·　[Browse all eight walkthroughs](tours/README.md)　·　[Open the nine example graphs](../workflows/README.md)
+[↑ Find a node](#find-a-node)　·　[Browse all nine walkthroughs](tours/README.md)　·　[Open the nine example graphs](../workflows/README.md)

@@ -8,6 +8,7 @@ from .creative_inputs import observing
 from .task_library import get_task, prompt_config
 
 prepared = ContextVar("rvtools_llm_prompt_prepared", default=False)
+raw_answer = ContextVar("rvtools_llm_raw_answer", default=False)
 _planning = ContextVar("rvtools_llm_planning", default=False)
 
 
@@ -27,7 +28,7 @@ def planning_prompt(instruction):
 
 def user_message(task, text, *, template=None):
     text = str(text or "")
-    if task.handler in {"tags_to_text", "text_to_tags"}:
+    if not task.raw_output and task.handler in {"tags_to_text", "text_to_tags"}:
         text = text.replace("_", " ")
     template = prompt_config(task.id)["instruction_template"] if template is None else template
     return template.replace("{prompt}", text) if "{prompt}" in template else f"{template} {text}" if template else text
@@ -57,9 +58,11 @@ def with_prompt_flow(function):
         kwargs["system_prompt"] = system
         token = push_system_prompt_override(system)
         flow_token = prepared.set(True)
+        answer_token = raw_answer.set(task.raw_output)
         try:
             return function(instance, **kwargs)
         finally:
+            raw_answer.reset(answer_token)
             prepared.reset(flow_token)
             reset_system_prompt_override(token)
 

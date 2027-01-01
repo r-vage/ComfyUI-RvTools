@@ -38,6 +38,21 @@ def _end_execution_activity() -> None:
 
 
 @contextmanager
+def model_activity_if_idle() -> Iterator[bool]:
+    """Start a background model user without blocking the server or later inference."""
+    global _active_executions
+    with _activity_condition:
+        acquired = not _model_maintenance_active and _active_executions == 0
+        if acquired:
+            _active_executions += 1
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            _end_execution_activity()
+
+
+@contextmanager
 def model_maintenance_if_idle() -> Iterator[bool]:
     # Reserve destructive model maintenance only when no RvTools node is active.
     # Endpoint callers can fail fast instead of blocking ComfyUI's event loop.

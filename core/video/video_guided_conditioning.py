@@ -6,7 +6,7 @@ import torch
 
 from ..image.image_helpers import flatten_images
 from .minimax_h3_continuation import guide_continuation
-from .minimax_h3_segment_plan import fit_h3_vae_audio, history_length
+from .minimax_h3_segment_plan import fit_h3_vae_audio
 from .reference_fit import fit_reference
 from .video_source_guidance import (
     AUTO_FILE,
@@ -18,8 +18,11 @@ from .video_source_guidance import (
     MOTION_OUTLINES,
     SCAIL,
     VACE,
+    WAN_DEPTH,
+    continuation_frames,
     part_audio,
     part_frames,
+    source_window,
 )
 
 
@@ -39,6 +42,11 @@ def _file(category, selected, words):
 
 
 def resolve_control_weights(family, settings):
+    if family == WAN_DEPTH:
+        name = _file("controlnet", settings["depth_model"], ("wan", "5b", "depth", ".safetensors"))
+        if not name.endswith(".safetensors"):
+            raise ValueError("Select a Wan 2.2 5B depth ControlNet in safetensors format.")
+        return {**settings, "depth_model": name}
     if family == H3_VIDEO and settings["guide"] not in H3_REFERENCES:
         name = _file("model_patches", settings["h3_patch"], ("h3", "control", "union"))
         return {**settings, "h3_patch": name}
@@ -78,11 +86,21 @@ def _preprocessor(node_id, **inputs):
     return (result["result"] if isinstance(result, dict) else result)[0]
 
 
-def _control_frames(mode, family, frames):
+AUTOMATIC_CANNY = ((0.4, 0.8), (0.10, 0.25))
+
+
+def _control_frames(mode, family, frames, *, pose_options=None):
     if mode in ("Canny edges", MOTION_OUTLINES):
         from comfy_extras.nodes_canny import Canny
 
-        return Canny.execute(frames, 0.4, 0.8).result[0]
+        normal, sensitive = AUTOMATIC_CANNY
+        edges = Canny.execute(frames, *normal).result[0]
+        # Retry only blank maps, independent of batch boundaries. Explicit
+        # processor settings and prepared control videos bypass this path.
+        empty = ~edges[..., 0].bool().any(dim=(1, 2))
+        if empty.any():
+            edges[empty] = Canny.execute(frames[empty.to(frames.device)], *sensitive).result[0]
+        return edges
     if mode == "Depth":
         return _preprocessor("DepthAnythingV2Preprocessor", image=frames)
     if family != SCAIL:
@@ -93,6 +111,8 @@ def _control_frames(mode, family, frames):
     names = folder_paths.get_filename_list("nlf") if "nlf" in folder_paths.folder_names_and_paths else []
     converted = next((name for name in names if name.endswith(".safetensors")), None)
     scripted = next((name for name in names if name.endswith(".torchscript")), None)
+    if not scripted and folder_paths.get_full_path("nlf", "nlf_l_multi_0.3.2.torchscript"):
+        scripted = "nlf_l_multi_0.3.2.torchscript"
     if converted and "NLFModelLoader" in NODE_CLASS_MAPPINGS:
         nlf = _preprocessor("NLFModelLoader", nlf_model=converted)
         poses = _preprocessor("NLFPredictPoses", nlf_model=nlf, images=frames, per_batch=1)
@@ -102,7 +122,10 @@ def _control_frames(mode, family, frames):
     else:
         raise ValueError("SCAIL Pose needs NLF weights in models/nlf and their loader from SCAIL-Pose or WanVideoWrapper. You can also load a rendered SCAIL pose video and select Prepared control video.")
     if "RenderNLFPoses" in NODE_CLASS_MAPPINGS:
-        return _preprocessor("RenderNLFPoses", nlf_poses=poses, width=frames.shape[2], height=frames.shape[1], render_backend="torch")
+        return _preprocessor("RenderNLFPoses", nlf_poses=poses, width=frames.shape[2], height=frames.shape[1],
+                             render_backend="torch", **(pose_options or {}))
+    if pose_options:
+        raise ValueError("Install SCAIL-Pose for face, hand and reference alignment, or choose NLF only.")
     return _preprocessor("DrawNLFPoses", poses=poses, width=frames.shape[2], height=frames.shape[1], style="scail")
 
 
@@ -118,6 +141,12 @@ def _part_guide(mode, family, frames, keep):
     control = _control_frames(mode, family, frames[:keep])
     if len(control) != keep:
         raise ValueError("The motion preprocessor must return one control frame per source frame.")
+    if family in (WAN_DEPTH, VACE) and control.shape[1:3] != frames.shape[1:3]:
+        # Depth Anything returns its detector resolution. The depth network
+        # concatenates tokens with the video and VACE writes RGB anchors into it.
+        control = torch.nn.functional.interpolate(
+            control.movedim(-1, 1), size=frames.shape[1:3], mode="bilinear", align_corners=False
+        ).movedim(1, -1)
     padding = len(frames) - keep
     return torch.cat((control, control[-1:].expand(padding, -1, -1, -1))) if padding else control
 
@@ -147,7 +176,7 @@ def _guide_audio(plan, part, audio_vae):
     return {"waveform": torch.nn.functional.pad(wave, (0, -wave.shape[-1] % block)), "sample_rate": rate}
 
 
-def _ltx(model, clip, vae, audio_vae, settings, picture, frames, part, width, height, fps):
+def _ltx(model, second, clip, vae, audio_vae, settings, picture, frames, part, width, height, fps):
     from comfy_extras.nodes_lt import (
         EmptyLTXVLatentVideo,
         GetICLoRAParameters,
@@ -164,6 +193,8 @@ def _ltx(model, clip, vae, audio_vae, settings, picture, frames, part, width, he
         name = settings["ltx_lora"]
         loader = _lora_loader(name, _version("loras", name))
         model = loader.load_lora_model_only(model, name, 1.0)[0]
+        if second is not None:
+            second = loader.load_lora_model_only(second, name, 1.0)[0]
     parameters, = GetICLoRAParameters.execute(model).result
     metadata = model.get_attachment("lora_metadata") or {}
     if not any(key.endswith("reference_downscale_factor") for key in metadata):
@@ -179,24 +210,70 @@ def _ltx(model, clip, vae, audio_vae, settings, picture, frames, part, width, he
                                                        settings["strength"], iclora_parameters=parameters).result
     audio, = LTXVEmptyLatentAudio.execute(part["render"], fps, 1, audio_vae).result
     joint, = LTXVConcatAVLatent.execute(latent, audio).result
-    return model, positive, negative, joint
+    return model, second, positive, negative, joint
 
 
 def guided_conditioning(plan, index, model, clip, vae, width, height, images=None, audio_vae=None, previous=None):
+    """Keep the standalone conditioning node's single-model output contract."""
+    positive, latent, crop, keep, model, _, negative, decoding = guided_conditioning_models(
+        plan, index, model, clip, vae, width, height, images, audio_vae, previous)
+    return positive, latent, crop, keep, model, negative, decoding
+
+
+def _vace_controls(plan, index, control, picture, images, width, height):
+    mode = plan["settings"].get("reference_mode", "Reference only")
+    if mode == "Reference only":
+        return control, None, picture
+    parts = plan["clips"]
+    part = parts[index]
+    reference = picture if mode.endswith("+ reference") else None
+    closing = index + 1 == len(parts) or parts[index + 1]["part"] != part["part"]
+    last = closing and mode.startswith("First and last")
+    if not part["opening"] and not last:
+        return control, None, reference
+    control = control.clone()
+    mask = control.new_ones((len(control), height, width))
+    if part["opening"]:
+        control[:1] = fit_reference(picture, plan.get("source_metadata"), width, height, legacy_crop="center")[..., :3]
+        mask[0] = 0
+    if last:
+        end = flatten_images(images)[part["end_index"]]
+        # Include the 4k+1 tail so the final anchor cannot fall outside the retained cut.
+        start = part["keep"] - 1
+        control[start:] = fit_reference(end, plan.get("source_metadata"), width, height, legacy_crop="center")[..., :3]
+        mask[start:] = 0
+    return control, mask, reference
+
+
+def guided_conditioning_models(plan, index, model, clip, vae, width, height, images, audio_vae, previous,
+                               second=None, resources=None):
+    """Share the part's guide frames and latents across all active sampling models."""
     from nodes import ConditioningZeroOut
 
     family, settings = plan["family"], plan["settings"]
+    resources = {} if resources is None else resources
     part = plan["clips"][index]
-    crop, preroll = part.get("crop_start", 0), part.get("source_preroll", 0)
-    if preroll and (previous is None or previous.get_frame_count() != part["start"]):
+    crop = part.get("crop_start", 0)
+    history_frames = continuation_frames(part) if family == H3_VIDEO else 0
+    if history_frames and (previous is None or previous.get_frame_count() != part["start"]):
         raise ValueError("H3 video-to-video warmup needs the preceding rendered parts at this timeline position.")
-    excerpt = _guide_audio(plan, part, audio_vae)
-    frames = part_frames(plan["motion_source"], part, plan["fps"])
+    window = source_window(plan, index)
+    excerpt = _guide_audio(plan, window, audio_vae)
+    frames = part_frames(plan["motion_source"], window, plan["fps"])
     picture = flatten_images(images)[part["image_index"]] if part["image_index"] is not None else None
     if family != H3_VIDEO:  # H3 Ref2VA takes variable-size references at their own aspect.
         picture = fit_reference(picture, plan.get("source_metadata"), width, height)
     mode = settings["guide"]
-    control = frames if settings.get("prepared_guide") else _part_guide(mode, family, frames, crop + part["keep"])
+    if settings.get("prepared_guide") or mode == "Prepared control video":
+        control = frames
+    elif family == SCAIL and settings.get("scail_pose", "NLF only") != "NLF only":
+        from .scail_pose import render_pose
+
+        control = render_pose(frames[:part["keep"]], settings["scail_pose"], picture)
+        if len(control) < len(frames):
+            control = torch.cat((control, control[-1:].expand(len(frames) - len(control), -1, -1, -1)))
+    else:
+        control = _part_guide(mode, family, frames, crop + window["keep"])
     trim = 0
     if family == H3_VIDEO:
         from comfy_extras.nodes_minimax_h3 import (
@@ -212,33 +289,55 @@ def guided_conditioning(plan, index, model, clip, vae, width, height, images=Non
             ref_video_audios={"ref_video_audio_0": excerpt} if excerpt is not None and video_reference else None,
             ref_audios={"ref_audio_0": excerpt} if excerpt is not None and not video_reference else None,
             ref_images={"ref_image_0": picture} if picture is not None else None).result
-        if preroll:
-            history = history_length(preroll)
-            positive = guide_continuation(positive, latent, previous, history, vae, None, frame_idx=crop - history)
+        if history_frames:
+            # End the selected take's retained pictures at the last hidden frame.
+            # The assigned image, source motion and audio stay on their original clocks.
+            positive = guide_continuation(positive, latent, previous, history_frames, vae, None, frame_idx=crop - history_frames)
         negative, = ConditioningZeroOut().zero_out(positive)
         if not video_reference:
             name = settings["h3_patch"]
             patch = _patch(name, _version("model_patches", name))
-            model, = MiniMaxH3FunControlNetApply.execute(model, patch, vae, settings["strength"], 0., 1.,
-                                                        control_video=control).result
+
+            def apply_control(target):
+                return MiniMaxH3FunControlNetApply.execute(
+                    target, patch, vae, settings["strength"], 0., 1., control_video=control).result[0]
+
+            model = apply_control(model)
+            if second is not None:
+                second = apply_control(second)
     elif family == LTX_VIDEO:
         if not part["opening"] and previous is not None:
             picture = _last_picture(previous, plan["fps"])
-        model, positive, negative, latent = _ltx(model, clip, vae, audio_vae, settings, picture, control,
-                                                 part, width, height, plan["fps"])
+        model, second, positive, negative, latent = _ltx(
+            model, second, clip, vae, audio_vae, settings, picture, control, part, width, height, plan["fps"])
     else:
         positive = clip.encode_from_tokens_scheduled(clip.tokenize(part["prompt"]))
-        negative = clip.encode_from_tokens_scheduled(clip.tokenize(""))
+        negative = clip.encode_from_tokens_scheduled(clip.tokenize(settings.get("negative", "")))
         if family == VACE:
             from comfy_extras.nodes_wan import WanVaceToVideo
 
+            control, masks, reference = _vace_controls(plan, index, control, picture, images, width, height)
             positive, negative, latent, trim = WanVaceToVideo.execute(positive, negative, vae, width, height,
-                part["render"], 1, settings["strength"], control_video=control, reference_image=picture).result
+                part["render"], 1, settings["strength"], control_video=control, control_masks=masks,
+                reference_image=reference).result
         elif family == SCAIL:
             from comfy_extras.nodes_scail import WanSCAILToVideo
+            from .wan_render import _vision
 
+            name = settings.get("scail_vision", "Disabled")
+            vision = _vision(resources, name, picture) if name != "Disabled" else None
             positive, negative, latent, _ = WanSCAILToVideo.execute(positive, negative, vae, width, height,
-                part["render"], 1, settings["strength"], 0., 1., 0, 1, reference_image=picture, pose_video=control).result
+                part["render"], 1, settings["strength"], settings.get("pose_start", 0.), settings.get("pose_end", 1.),
+                0, 1, reference_image=picture, clip_vision_output=vision, pose_video=control).result
+        elif family == WAN_DEPTH:
+            from comfy_extras.nodes_wan import Wan22ImageToVideoLatent
+            from .wan_depth import depth_models
+
+            if vae.latent_channels != 48:
+                raise ValueError("Wan 2.2 5B Depth requires the 48-channel Wan 2.2 VAE.")
+            model, second = depth_models(model, second, resources, settings, control, positive[0][0])
+            latent, = Wan22ImageToVideoLatent.execute(vae, width, height, part["render"], 1,
+                                                       start_image=picture).result
         else:
             raise ValueError(f"Unsupported source-guided family: {family}")
     if excerpt is not None:
@@ -256,7 +355,7 @@ def guided_conditioning(plan, index, model, clip, vae, width, height, images=Non
     decoding = {"family": family, "trim": trim}
     if family == LTX_VIDEO:
         decoding.update(positive=positive, negative=negative)
-    return positive, latent, crop, part["keep"], model, negative, decoding
+    return positive, latent, crop, part["keep"], model, second, negative, decoding
 
 
 def guided_decode(samples, vae, decoding, audio_vae=None):

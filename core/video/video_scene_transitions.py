@@ -31,7 +31,7 @@ def transition_settings(after_scene, shot, previous_prompt, picture, seconds, pr
     return result
 
 
-def resolve_transitions(scenes, settings, *, h3, protect_source_edits, has_reference_video=False):
+def resolve_transitions(scenes, settings, *, h3, protect_source_edits, has_reference_video=False, wan=False):
     if not settings:
         return {}
     rules, slots = settings["rules"], settings["slots"]
@@ -56,7 +56,10 @@ def resolve_transitions(scenes, settings, *, h3, protect_source_edits, has_refer
         reset_reason = None
         restart = False
         if not h3 or protect_source_edits:
-            shot, percent = "Cut", 0
+            # InfiniteTalk carries rendered frames only on explicit handoffs.
+            if not wan or shot != "Continue shot":
+                shot = "Cut"
+            percent = 0
         else:
             if shot == "Continue within source":
                 restart = change is not None

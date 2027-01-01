@@ -1,6 +1,6 @@
 [project]
 name = "ComfyUI_RvTools"
-version = "3.0.2"
+version = "3.0.3"
 description = "ComfyUI nodes for model loading, sampling, routing, image editing and detection. Draft prompts with Smart LM, build photo series in Character Studio, plan cuts in Video Timeline Creator, sync captions to audio and migrate older workflows."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -55,6 +55,7 @@ dependencies = [
 [project.optional-dependencies]
 attention = ["triton>=3.6; sys_platform == 'linux'"]
 preview = ["matplotlib"]
+training = ["onnx>=1.16"]
 test = ["pytest>=8"]
 
 [project.urls]

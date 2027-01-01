@@ -1,0 +1,49 @@
+{
+  "audioVae": {
+    "resource": {
+      "name": "ltx-2.5-audio-vae-bf16.safetensors"
+    },
+    "source": "external"
+  },
+  "clip": {
+    "encoders": [
+      {
+        "id": "clip-1",
+        "resource": {
+          "name": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors"
+        }
+      }
+    ],
+    "skip": null,
+    "source": "external",
+    "type": "ltxv"
+  },
+  "loras": {
+    "entries": [
+      {
+        "id": "lora-1",
+        "resource": {
+          "name": "ltx/ltx-2.5-22b-distilled-lora-450-bf16.safetensors"
+        },
+        "strength": 1
+      }
+    ]
+  },
+  "model": {
+    "attentionBackend": "pytorch attention",
+    "kind": "unet",
+    "options": {
+      "weight_dtype": "default"
+    },
+    "resource": {
+      "name": "ltx/ltx-2.5-22b-dev-transformer-comfy-int8-convrot.safetensors"
+    }
+  },
+  "vae": {
+    "resource": {
+      "name": "ltx-2.5-video-vae-bf16.safetensors"
+    },
+    "source": "external"
+  },
+  "version": 1
+}

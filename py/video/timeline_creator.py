@@ -5,17 +5,14 @@ from comfy_api.latest import io
 from comfy_execution.graph_utils import ExecutionBlocker
 
 from ...core import CATEGORY
-from ...core.image.image_blending import BLEND_MODES
 from ...core.image.image_helpers import flatten_images, unwrap_value
-from ...core.image.resolution_sizing import VIDEO_SIZING
-from ...core.llm.settings_controls import LM_LIMITS, SETTINGS_TYPES
-from ...core.scene.scene_images import IMAGE_ASSIGNMENTS, IN_ORDER
+from ...core.llm.settings_controls import SETTINGS_TYPES
 from ...core.video.creator import prepare
 from ...core.video.creator_media import connected_sources
-from ...core.video.creator_preprocessing import PREVIEWS, preprocessing_spec
-from ...core.video.creator_settings import planning_spec
+from ...core.video.creator_preprocessing import PREVIEWS
+from ...core.video.creator_spec import editor_spec
 from ...core.video.creator_state import DEFAULTS, ROLES, parse_state
-from ...core.video.creator_writer import WRITER_DEFAULTS, WRITING, matching_task
+from ...core.video.creator_writer import WRITING
 from ...core.video.video_run import STORAGE_TYPE
 from ...core.video.video_source_guidance import GUIDANCE_TYPE
 from ...core.video.video_timeline import TIMELINE_TYPE
@@ -89,14 +86,8 @@ class VideoTimelineCreatorInputs(io.ComfyNode):
 class VideoTimelineCreator(io.ComfyNode):
     @classmethod
     def define_schema(cls):
-        planning = planning_spec()
-        spec = {"blends": ["cut", *BLEND_MODES], "planning": planning, "lmLimits": LM_LIMITS,
-                "writerDefaults": WRITER_DEFAULTS, "sizing": VIDEO_SIZING,
-                "referenceFit": {"crop": "Crop to fill", "fit": "Fit with padding", "legacy": "Original scaling"},
-                "vocalGuide": True,
-                "imageAssignments": [IN_ORDER, *(mode for mode in IMAGE_ASSIGNMENTS if mode != IN_ORDER)],
-                "preprocessing": preprocessing_spec(),
-                "draftTasks": {model: matching_task(model) for model in planning["fps"]}}
+        spec = editor_spec()
+        planning = spec["planning"]
         return io.Schema(
             node_id="Video Timeline Creator (Pipe) [RvTools]", display_name="Video Timeline Creator (Pipe)",
             category=_CATEGORY, is_output_node=True, hidden=[io.Hidden.unique_id],

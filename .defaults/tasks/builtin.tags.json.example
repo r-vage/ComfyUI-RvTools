@@ -17,9 +17,10 @@
     "query": "single"
   },
   "handler": "chat",
+  "measure_framing": true,
   "result_format": "Text",
   "florence_operation": "prompt_gen_tags",
-  "instructions": "Output only unique, comma-separated tags for visible subjects, appearance, clothing, action, overall pose, interactions, camera angle, setting, colors and lighting. Use precise, natural terms. Omit uncertain or unshown details. No sentences, headings or commentary.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
+  "instructions": "Output only unique, comma-separated tags. Lead with concise framing tags for shot size, subject placement and any clear crop at the frame edge. Use a precise tag for a partially visible subject when appropriate. Follow with tags for visible subjects, appearance, clothing, action, pose, interactions, camera angle, setting, colors and lighting. Omit uncertain or unseen details. No sentences, headings or commentary.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
   "template": "",
   "internal": false,
   "enabled": true

@@ -2,7 +2,7 @@
 
 [Home](../README.md)　/　[Visual tours](Visual_Tour.md)　/　[Example files](../workflows/README.md)　/　[Wiring guide](Workflows.md)
 
-**205 registrations** · 203 Python nodes and two browser getters. Find [Character Studio](tours/CharacterStudio.md) under **🫦 RvTools → Character**. When inspecting a saved graph, compare its serialized ID and socket order. [Check older graphs before converting them](Workflows.md#converting-older-workflows).
+**208 registrations** · 206 Python nodes and two browser getters. Find [Character Studio](tours/CharacterStudio.md) under **🫦 RvTools → Character**. When inspecting a saved graph, compare its serialized ID and socket order. [Check older graphs before converting them](Workflows.md#converting-older-workflows).
 
 ## Jump to a task
 
@@ -14,7 +14,7 @@
 | Choose files | [Folder](#folder) · [Image loaders](#image--loaders) · [Save & Preview](#image--save--preview) | [Select frames](tours/Images.md#select-frames-from-a-batch) |
 | Process images | [Batches](#image--batch-operations) · [Transforms](#image--transforms) · [FX & Color](#image--fx--color) · [Masks & SEGS](#image--masks--segs) | [Make a sign](tours/Images.md) · [Locate text](tours/Vision.md#locate-the-words) |
 | Connect groups | [Router](#router) · [Modes](#router--modes) · [Typed Passers](#router--typed-passers) | [Wireless control](tours/Routing.md) |
-| Edit a sequence | [Video](#video) · [Scene](#video--scene) · [Timeline](#video--timeline) · [Pipe](#pipe) | [Connect the media loaders](Visual_Tour.md#media-loaders) · [Play the cut](tours/Timeline.md) |
+| Edit a sequence | [Video](#video) · [Scene](#video--scene) · [Timeline](#video--timeline) · [Pipe](#pipe) | [Connect the media loaders](Visual_Tour.md#media-loaders) · [Play the cut](tours/Timeline.md) · [Retake a part in Studio](tours/VideoTimelineStudio.md#retake-the-middle-part) |
 | Guide and render | [Guidance](#video--guidance) · [MiniMax](#video--minimax) · [WAN](#video--wan) · [Runs & Loops](#video--runs--loops) | [Render and resume](Workflows.md#video-timelines-and-saved-runs) |
 | Align words and sound | [Audio](#audio) · [Captions](#video--captions) | [Work with recordings](tours/Media.md#check-a-line-of-captions) |
 | Make a photo series | [Character](#character) · [Pipe](#pipe) | [Connect Studio](panels/CharacterStudio.md#connect-the-three-nodes) · [Review takes](tours/CharacterStudio.md#review-and-send-takes) |
@@ -199,6 +199,8 @@
 | Video Timeline I/O | `Video Timeline I/O [RvTools]` | `timeline`, `reviewed_prompts`, `timing_review?` | `timeline`, `soundtrack`, `conditioning_audio` |
 | [Video Timeline Creator Inputs](panels/Timeline.md#video-timeline-creator-pipe) | `Video Timeline Creator Inputs [RvTools]` | `pipe?`, `images?`, `reference_video?`, `audio?`, `timing_audio?`, `conditioning_audio?`, `soundtrack?`, `activity_audio?`, `scene_prompts?`, `global_prompt?`, `sound_description?`, `cut_times?`, `storyboard_duration?`, `width?`, `height?`, `settings?`, `source_guidance?`, `storage?`, `run_path?` | `pipe` |
 | [Video Timeline Creator Outputs](panels/Timeline.md#video-timeline-creator-pipe) | `Video Timeline Creator Outputs [RvTools]` | `pipe` | `pipe`, `planner`, `images[]`, `reference_video`, `timing_audio`, `conditioning_audio`, `soundtrack`, `activity_audio`, `scene_prompts[]`, `global_prompt`, `sound_description`, `cut_times`, `duration`, `width`, `height`, `writer`, `timeline`, `prepare_guides`, `report` |
+| [Video Timeline Studio Inputs](panels/VideoTimelineStudio.md#connect-a-graph) | `Video Timeline Studio Inputs [RvTools]` | `model_pipe?`, `patched_model?`, `model_2_pipe?`, `patched_model_2?`, `audio_vae?`, `infinitetalk_patch?`, `audio_encoder?`, `folder_pipe?`, `images?`, `reference_video?`, `audio?`, `timing_audio?`, `conditioning_audio?`, `soundtrack?`, `activity_audio?`, `scene_prompts?`, `global_prompt?`, `sound_description?`, `cut_times?`, `storyboard_duration?`, `width?`, `height?`, `caption_audio?`, `caption_start?`, `caption_review?` | `pipe` |
+| [Video Timeline Studio Outputs](panels/VideoTimelineStudio.md#connect-a-graph) | `Video Timeline Studio Outputs [RvTools]` | `pipe` | `source`, `audio`, `fps`, `width`, `height`, `frames`, `duration`, `caption_context`, `run_path`, `generation`, `parts_json`, `report` |
 | Video Timeline Outputs | `Video Timeline Outputs [RvTools]` | `timeline`, `appearance?` | `timeline`, `scene_prompts[]`, `scene_images[]`, `report`, `total_frames`, `fps`, `duration`, `model_family`, `description_prompts[]`, `soundtrack`, `conditioning_audio`, `writer_images[]`, `writer_prompts[]` |
 | WAN LipSync Conditioning Inputs | `WAN LipSync Conditioning Inputs [RvTools]` | `model`, `model_patch`, `positive`, `negative`, `vae`, `audio_encoder_output_1`, `start_image`, `previous_frames`, `clip_vision_output?`, `audio_encoder_output_2?`, `mask_1?`, `mask_2?`, `width?`, `height?`, `length?`, `motion_frame_count?`, `audio_start?`, `audio_scale?` | `pipe` |
 | WAN LipSync Conditioning Outputs | `WAN LipSync Conditioning Outputs [RvTools]` | `pipe` | `model`, `positive`, `negative`, `latent`, `trim_image` |
@@ -398,6 +400,7 @@
 | [Load Image Timeline (Pipe)](panels/Video.md#load-image-timeline-pipe) | `Load Image Timeline (Pipe) [RvTools]` | `configuration`, `pipe?` | `pipe` |
 | Trim Frame Timeline | `Trim Frame Timeline [RvTools]` | `timeline`, `configuration`, `start?`, `count?` | `timeline`, `width`, `height`, `count` |
 | [Video Timeline Creator (Pipe)](panels/Timeline.md#video-timeline-creator-pipe) | `Video Timeline Creator (Pipe) [RvTools]` | `configuration`, `pipe?` | `pipe` |
+| [Video Timeline Studio (Pipe)](panels/VideoTimelineStudio.md#video-timeline-studio-pipe) | `Video Timeline Studio (Pipe) [RvTools]` | `configuration`, `pipe?` | `pipe` |
 | Video Timeline Select | `Video Timeline Select [RvTools]` | `plan`, `native?`, `segmented?`, `wan?`, `guided?` | `value` |
 
 ## Video / WAN

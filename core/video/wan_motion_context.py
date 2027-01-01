@@ -5,6 +5,27 @@ from dataclasses import dataclass
 import torch
 
 
+def _batch_speech(executor, x, t, c_concat, c_crossattn, control, transformer_options, **kwargs):
+    # InfiniteTalk flattens batch and time in attention, but projects the single
+    # speaker just once. Each CFG branch needs the same complete time sequence.
+    speech = transformer_options.get("audio_embeds")
+    if (x.shape[0] > 1 and isinstance(speech, torch.Tensor) and speech.ndim == 4
+            and speech.shape[:2] == (1, x.shape[2])):
+        transformer_options = {**transformer_options, "audio_embeds": speech.repeat(1, x.shape[0], 1, 1)}
+    return executor(x, t, c_concat, c_crossattn, control, transformer_options, **kwargs)
+
+
+def condition_speech(*, mode, **inputs):
+    from comfy.patcher_extension import WrappersMP
+    from comfy_extras.nodes_wan import WanInfiniteTalkToVideo
+
+    result = WanInfiniteTalkToVideo.execute(mode=mode, **inputs)
+    model = result.result[0]
+    if mode["mode"] == "single_speaker" and "audio_embeds" in getattr(model, "model_options", {}).get("transformer_options", {}):
+        model.add_wrapper_with_key(WrappersMP.APPLY_MODEL, "rvtools.infinitetalk.batch", _batch_speech)
+    return result
+
+
 @dataclass(frozen=True)
 class WanMotionContext:
     frames: torch.Tensor

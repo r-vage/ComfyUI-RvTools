@@ -4,8 +4,8 @@
 # from SmilingWolf on HuggingFace. Outputs booru-style tags with confidence thresholds.
 #
 # Architecture:
-# - ONNX InferenceSession (CUDA or CPU) for fast inference (~1-2s per image)
-# - CSV tag dictionary with categories: rating (indices 0-8), general (category=0),
+# - ONNX InferenceSession (CUDA or CPU)
+# - CSV tag dictionary with categories: rating (category=9), general (category=0),
 #   character (category=4)
 # - Module-level session cache (reuse same model between runs)
 # - Auto-download from HuggingFace on first use
@@ -27,6 +27,7 @@ import numpy as np  # type: ignore
 from PIL import Image
 
 from ..runtime.logger import log
+from ..wd14.images import prepare_image as _preprocess_image
 
 _LOG_PREFIX = "WD14"
 
@@ -111,10 +112,13 @@ def _load_tags_csv(csv_path: Path) -> dict[str, Any]:
             elif character_index is None and category == "4":
                 character_index = len(tags) - 1
 
+    # An omitted category has an empty range. Never treat rating rows as general tags.
+    if character_index is None:
+        character_index = len(tags)
     return {
         "tags": tags,
-        "general_index": general_index or 0,
-        "character_index": character_index or len(tags),
+        "general_index": general_index if general_index is not None else character_index,
+        "character_index": character_index,
     }
 
 
@@ -234,13 +238,17 @@ def load_wd14_model(
 
     providers, runtime_fingerprint, _ = _resolve_ort_provider_plan(ort, device)
     from .device import resolve_requested_device
+    from .text_encoders import file_signature
 
     target = resolve_requested_device(device)
     normalized_device = str(target)
+    onnx_path, csv_path = _resolve_model_paths(model_name)
+    files = file_signature(onnx_path), file_signature(csv_path)
     cache_identity = (
         model_name,
         normalized_device,
         runtime_fingerprint,
+        files,
         tuple(providers),
     )
 
@@ -254,8 +262,6 @@ def load_wd14_model(
             f"Switching WD14 model/provider: {_wd14_cache.get('model_name')} → {model_name}",
         )
         unload_wd14_model()
-
-    onnx_path, csv_path = _resolve_model_paths(model_name)
 
     log.msg(_LOG_PREFIX, f"Loading WD14 model: {model_name}")
     try:
@@ -283,12 +289,15 @@ def load_wd14_model(
         except Exception as cpu_error:  # noqa: BLE001 - preserve both diagnostics
             _raise_cpu_fallback_failure(e, cpu_error)
         providers = ["CPUExecutionProvider"]
-        cache_identity = (
-            model_name,
-            normalized_device,
-            runtime_fingerprint,
-            tuple(providers),
-        )
+
+    # Cache by the provider plan used to create this session. ORT can silently
+    # fall back to CPU, which should not trigger a reload on every identical request.
+    session_plan = tuple(providers)
+    actual = session.get_providers()
+    if providers[0] == "CUDAExecutionProvider" and "CUDAExecutionProvider" not in actual:
+        log.warning(_LOG_PREFIX, "WD14 started without CUDA. Using the CPU provider.")
+        providers = ["CPUExecutionProvider"]
+    log.debug(_LOG_PREFIX, f"Active session providers: {actual}")
 
     # Load tag dictionary
     tags_data = _load_tags_csv(csv_path)
@@ -303,7 +312,7 @@ def load_wd14_model(
         "requested_device": normalized_device,
         "providers": providers,
         "runtime_fingerprint": runtime_fingerprint,
-        "cache_identity": cache_identity,
+        "cache_identity": (*cache_identity[:-1], session_plan),
     }
 
     return session, tags_data
@@ -325,66 +334,8 @@ def is_wd14_cached() -> bool:
     return _wd14_cache.get("session") is not None
 
 
-# ============================================================================
-# Image Preprocessing
-# ============================================================================
-
-
-def _preprocess_image(pil_image: Image.Image, target_size: int) -> np.ndarray:
-    # Preprocess a PIL image for WD14 ONNX inference.
-    #
-    # Steps:
-    # 1. Resize to fit within target_size while preserving aspect ratio
-    # 2. Pad to square with white background
-    # 3. Convert RGB → BGR (WD14 models expect BGR input)
-    # 4. Convert to float32
-    # 5. Expand to batch dimension (1, H, W, 3)
-    #
-    # Args:
-    #     pil_image: Input PIL Image (any mode, will be converted to RGB)
-    #     target_size: Target square size (typically 448, read from model metadata)
-    #
-    # Returns:
-    #     numpy array with shape (1, target_size, target_size, 3), dtype float32
-
-    # Ensure RGB
-    if pil_image.mode != "RGB":
-        pil_image = pil_image.convert("RGB")
-
-    # Resize maintaining aspect ratio
-    ratio = float(target_size) / max(pil_image.size)
-    new_size = (int(pil_image.size[0] * ratio), int(pil_image.size[1] * ratio))
-    if hasattr(Image, "Resampling"):
-        resample_filter = Image.Resampling.LANCZOS
-    else:
-        resample_filter = Image.LANCZOS
-    pil_image = pil_image.resize(new_size, resample_filter)
-
-    # Pad to square with white background
-    square = Image.new("RGB", (target_size, target_size), (255, 255, 255))
-    offset_x = (target_size - new_size[0]) // 2
-    offset_y = (target_size - new_size[1]) // 2
-    square.paste(pil_image, (offset_x, offset_y))
-
-    # Convert to numpy float32, RGB → BGR
-    img_array = np.array(square).astype(np.float32)
-    img_array = img_array[:, :, ::-1]  # RGB → BGR
-
-    # Add batch dimension
-    return np.expand_dims(img_array, 0)
-
-
-# ============================================================================
-# Tag Inference
-# ============================================================================
-
-
-def _run_wd14_session(pil_image: Image.Image, session: Any) -> np.ndarray:
-    input_info = session.get_inputs()[0]
-    target_size = input_info.shape[1]
-    img_input = _preprocess_image(pil_image, target_size)
-    output_name = session.get_outputs()[0].name
-    return session.run([output_name], {input_info.name: img_input})[0]
+def _run_wd14_session(prepared: np.ndarray, session: Any) -> np.ndarray:
+    return session.run([session.get_outputs()[0].name], {session.get_inputs()[0].name: prepared})[0]
 
 
 def tag_image(
@@ -396,29 +347,21 @@ def tag_image(
     replace_underscore: bool = True,
     trailing_comma: bool = False,
 ) -> str:
-    # Run WD14 tag inference on a single image.
-    #
-    # Args:
-    #     pil_image: PIL Image to tag
-    #     session: ONNX InferenceSession (from load_wd14_model)
-    #     tags_data: Tag dictionary (from load_wd14_model) with keys: tags, general_index, character_index
-    #     threshold: Confidence threshold for general tags (default 0.35)
-    #     char_threshold: Confidence threshold for character tags (default 0.85)
-    #     replace_underscore: Replace underscores with spaces in tag names
-    #     trailing_comma: Add trailing comma after each tag
-    #
-    # Returns:
-    #     Comma-separated string of detected tags, sorted by confidence
+    prepared = _preprocess_image(pil_image, session.get_inputs()[0].shape[1])
+    return tag_prepared(prepared, session, tags_data, threshold, char_threshold, replace_underscore, trailing_comma)
 
+
+def tag_prepared(prepared, session, tags_data, threshold, char_threshold, replace_underscore, trailing_comma=False):
+    """Retry the same prepared image if CUDA fails, then keep the CPU session for the remaining items."""
     cached_session = _wd14_cache.get("session")
-    if cached_session is not None and cached_session is not session:
+    if cached_session is not None and _wd14_cache.get("tags_data") is tags_data:
         session = cached_session
 
     try:
-        probs = _run_wd14_session(pil_image, session)
+        probs = _run_wd14_session(prepared, session)
     except Exception as e:
         attempted_providers = _wd14_cache.get("providers", [])
-        attempted_cuda = bool(attempted_providers and attempted_providers[0] == "CUDAExecutionProvider")
+        attempted_cuda = (session is cached_session and attempted_providers[:1] == ["CUDAExecutionProvider"])
         classification = _classify_provider_error(e)
         if not attempted_cuda or classification is None:
             raise
@@ -436,41 +379,32 @@ def tag_image(
         onnx_path, _ = _resolve_model_paths(_wd14_cache["model_name"])
         try:
             cpu_session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-            probs = _run_wd14_session(pil_image, cpu_session)
+            probs = _run_wd14_session(prepared, cpu_session)
         except Exception as cpu_error:  # noqa: BLE001 - preserve both diagnostics
             _raise_cpu_fallback_failure(e, cpu_error)
 
         _wd14_cache["session"] = cpu_session
         _wd14_cache["providers"] = ["CPUExecutionProvider"]
-        _wd14_cache["cache_identity"] = (
-            _wd14_cache["model_name"],
-            _wd14_cache["requested_device"],
-            runtime_fingerprint,
-            ("CPUExecutionProvider",),
-        )
+        identity = _wd14_cache.get("cache_identity")
+        if identity:
+            _wd14_cache["cache_identity"] = (*identity[:-1], ("CPUExecutionProvider",))
 
     # Extract tags
     tags = tags_data["tags"]
     general_index = tags_data["general_index"]
     character_index = tags_data["character_index"]
 
-    # Build tag-probability pairs
-    result = list(zip(tags, probs[0]))
+    scores = probs[0]
+    if scores.shape != (len(tags),):
+        raise ValueError(f"WD14 returned {scores.size} scores for {len(tags)} tags. Check selected_tags.csv.")
+    # Filter before creating Python objects. Character tags win equal-score ties.
+    characters = np.flatnonzero(scores[character_index:] > char_threshold) + character_index
+    general = np.flatnonzero(scores[general_index:character_index] > threshold) + general_index
+    indices = sorted(np.concatenate((characters, general)), key=scores.__getitem__, reverse=True)
 
-    # Filter by category and threshold
-    general = [item for item in result[general_index:character_index] if item[1] > threshold]
-    character = [item for item in result[character_index:] if item[1] > char_threshold]
-
-    # Combine: characters first, then general tags
-    all_tags = character + general
-
-    # Sort by confidence (highest first)
-    all_tags.sort(key=lambda x: x[1], reverse=True)
-
-    # Format output
     formatted = []
-    for tag_name, _confidence in all_tags:
-        name = tag_name
+    for index in indices:
+        name = tags[index]
         if replace_underscore:
             name = name.replace("_", " ")
         # Escape parentheses (booru tag convention for ComfyUI prompt weighting)

@@ -8,7 +8,8 @@ import torch
 
 from .media_inputs import VisualFrame, check_interrupt, pack_grid, visual_windows
 from .native_video import VideoBudget, temporal_request
-from .scene_camera import measured_shot_scale, reconcile_camera_response
+from .scene_camera import measure_foreground, measured_shot_scale, opening_crop, reconcile_camera_response
+from .task_library import get_task
 from .scene_motion import (
     SCENE_TASK_MODES,
     black_scene_observation,
@@ -95,18 +96,40 @@ def _attach_scale_prompt(prompt, scale):
     return json.dumps(context, ensure_ascii=False) + suffix + instruction
 
 
+def framing_prompt(prompt, pixels, task, *, opening=False):
+    """Supply visual evidence separately from the editable instructions. Leave the source image untouched."""
+    if not task.measure_framing:
+        return prompt
+    crop = opening_crop(pixels)
+    if crop and task.handler in {"scene_motion", "scene_transfer"}:
+        return prompt + "\nUse this measured opening sentence verbatim in framing and each requested paragraph. " + crop
+    evidence = crop or measure_foreground(pixels)
+    if not evidence:
+        return prompt
+    frame = "the opening frame only" if opening else "this image"
+    guidance = (
+        "Describe subsequent changes from the footage."
+        if opening else "Keep the composition and visible extent consistent throughout."
+    )
+    hint = (
+        f"Use this framing estimate for {frame}. {evidence} {guidance} "
+        "Continue with the other requested details in the task's format. Omit percentages."
+    )
+    return f"{prompt}\n{hint}" if prompt else hint
+
+
 def direct_scene_camera(prompt, image, positions, task, omitted):
-    """Use the same shot measurement for a directly submitted multi-image request."""
+    """Measure a directly submitted image or frame sequence from the source pixels."""
+    if SCENE_TASK_MODES.get(task) != "motion" or not len(image):
+        return prompt, None
+    definition = get_task(task)
+    if not definition.measure_framing:
+        return prompt, None
     scale = None
-    if (
-        SCENE_TASK_MODES.get(task) == "motion"
-        and len(image) >= 3
-        and not omitted
-        and not _context(prompt)[0].get("excluded_source_cuts")
-    ):
+    if len(image) >= 3 and not omitted and not _context(prompt)[0].get("excluded_source_cuts"):
         frames = [VisualFrame(pixels, position) for pixels, position in zip(image, positions, strict=True)]
         scale = measured_shot_scale(frames)
-    return _attach_scale_prompt(prompt, scale), scale
+    return framing_prompt(_attach_scale_prompt(prompt, scale), image[0], definition, opening=len(image) > 1), scale
 
 
 def _merge_payload(observation, structured):
@@ -195,8 +218,11 @@ def _merge(observations, prompt, task, generate, context_size, max_tokens):
     context.pop("frame_indices", None)
     context.pop("frame_seconds", None)
     motion = SCENE_TASK_MODES.get(task) == "motion"
+    details = ("Exclude backgrounds and mask fill from every field." if motion
+               else "Preserve all task-appropriate appearance and setting detail.")
     camera_instruction = (
-        "Use opening_framing as the existing composition. At a cut the new framing is already on screen in the first "
+        "Keep the exact crop and screen edges from opening_framing first, followed by any requested target "
+        "appearance, then the pose and movement. At a cut the new framing is already on screen in the first "
         "incoming frame. Do not animate between the two views. For overlapping windows in the same shot, differing "
         "crop estimates alone belong in uncertainties. Describe one established composition and the performer's actions. "
         "Include a within-shot change of scale only if successive samples in a window show it or frame_scale_evidence "
@@ -212,7 +238,7 @@ def _merge(observations, prompt, task, generate, context_size, max_tokens):
         "the same action: their shared source positions are shared evidence, not another action cycle. "
         "Combine descriptions of the same movement phase instead of concatenating each window action list. "
         "Preserve separately observed repetitions and distinct intermediate gestures, "
-        "framing, camera movement, expressions and all task-appropriate appearance/setting detail. Keep simultaneous actions together. "
+        f"framing, camera movement and expressions. {details} Keep simultaneous actions together. "
         "Start the generation paragraph with opening_framing and scene_start_pose when supplied, and preserve scene_end_pose "
         f"as the ending snapshot. {camera_instruction}"
         "Intermediate window boundaries do not imply a reset or another gesture. "
@@ -321,7 +347,12 @@ def analyze_sequence(
     sent, omitted = {}, set()
     last_data = {}
     width = height = 0
-    measure_camera = SCENE_TASK_MODES.get(task) == "motion" and not _context(prompt)[0].get("excluded_source_cuts")
+    definition = get_task(task)
+    raw = definition.raw_output
+    measure_camera = (
+        definition.measure_framing and SCENE_TASK_MODES.get(task) == "motion"
+        and not _context(prompt)[0].get("excluded_source_cuts")
+    )
 
     def analyze(window):
         nonlocal last_data, height, width
@@ -353,7 +384,9 @@ def analyze_sequence(
                 "between fingers and contact between hands. Avoid guessing objects if the hands are blurred. "
                 "Only report the observed action. Leave out scenery."
             )
-        request_prompt = _window_prompt(instruction, window, batch, layout, number, scale, native=native)
+        request_prompt = prompt if raw else _window_prompt(instruction, window, batch, layout, number, scale, native=native)
+        if measure_camera or (definition.handler == "chat" and definition.measure_framing):
+            request_prompt = framing_prompt(request_prompt, batch[0], definition, opening=len(window) > 1)
         try:
             with (
                 temporal_request(batch, (frame.seconds for frame in window), context_size, max_tokens)
@@ -406,6 +439,8 @@ def analyze_sequence(
         if not omitted:
             raise ValueError("No frames were supplied for visual analysis")
         text = black_scene_observation(prompt, task)
+    elif raw:
+        text = "\n\n".join(item["response"] for item in observations)
     elif len(observations) == 1:
         text = observations[0]["response"]
     elif native:

@@ -1,9 +1,7 @@
 """Run the selected detection engine and return images, masks, data and SEGS in a single pipe."""
 
 import gc
-import os
 import time
-import uuid
 
 import torch  # type: ignore
 from comfy_api.latest import io  # type: ignore
@@ -31,6 +29,7 @@ from ...core.llm.model_acquisition import resolve_registered_model_path as _reso
 from ...core.llm.model_registry import get_detection_model_list, get_model_entry, load_defaults, save_defaults
 from ...core.llm.panel_configuration import LanguagePanel
 from ...core.llm.settings_controls import settings_fields
+from ...core.llm.vision_inputs import prepared, server_images, vision_batches
 from ...core.llm.tasks import TASK_BY_NAME, get_detection_task_names, get_system_prompt
 from ...core.detection.vlm_detection import (
     build_segs,
@@ -40,7 +39,7 @@ from ...core.detection.vlm_detection import (
     parse_qwen_detection_json,
     scale_bboxes_to_original,
     scale_normalized_detection_to_pixels,
-    tensor_to_pil,
+    VLM_MAX_PIXELS_DOCKER,
 )
 
 _LOG_PREFIX = "Smart Detection"
@@ -85,44 +84,6 @@ class _Wrapper:
         self.tokenizer = getattr(processor, "tokenizer", None) or processor
         self.dtype = dtype if dtype is not None else getattr(model, "dtype", torch.float16)
         self.chat_handler_ref = chat_handler_ref
-
-
-# ============================================================================
-# Image Utilities
-# ============================================================================
-
-
-def _get_temp_image_path(suffix: str = ".jpg") -> str:
-    import folder_paths  # type: ignore
-
-    return os.path.join(
-        folder_paths.get_temp_directory(),
-        f"rvtools_llm_detection_{uuid.uuid4().hex}{suffix}",
-    )
-
-
-def _tensor_to_temp_jpegs(input_image, max_pixels: int = 0):
-    from ...core.detection.vlm_detection import smart_resize_for_vlm
-
-    img = tensor_to_pil(input_image)
-    if img is None:
-        raise ValueError("Failed to convert image tensor to PIL Image")
-    original_size = (img.width, img.height)
-    if max_pixels > 0:
-        img, _ = smart_resize_for_vlm(img, max_pixels=max_pixels)
-    resized_size = (img.width, img.height)
-    path = _get_temp_image_path()
-    img.save(path, "JPEG", quality=95)
-    return [path], original_size, resized_size
-
-
-def _cleanup_temp_files(paths):
-    if paths:
-        for p in paths:
-            try:
-                os.remove(p)
-            except Exception:
-                pass
 
 
 # ============================================================================
@@ -194,10 +155,7 @@ def _generate_qwen_detection(
     system_prompt = get_system_prompt(task_name)
     prompt = user_message(get_task(task_name), user_input)
 
-    image_paths = None
-    original_size = resized_size = None
-
-    try:
+    with server_images(instance, image, max_pixels=VLM_MAX_PIXELS_DOCKER) as (image_paths, original_size, resized_size):
         if getattr(instance, "is_comfyui", False):
             from ...core.llm.backend_comfyui import generate_comfyui
 
@@ -218,16 +176,13 @@ def _generate_qwen_detection(
                 repetition_penalty=repetition_penalty,
                 seed=seed,
             )
-        # Docker backends need temp files
         elif hasattr(instance, "is_vllm") and instance.is_vllm:
             native = hasattr(instance, "is_vllm_native") and instance.is_vllm_native
             if native:
                 from ...core.llm.backend_vllm_native import generate_vllm
             else:
                 from ...core.llm.backend_vllm_docker import generate_vllm
-            from ...core.detection.vlm_detection import VLM_MAX_PIXELS_DOCKER
 
-            image_paths, original_size, resized_size = _tensor_to_temp_jpegs(image, max_pixels=VLM_MAX_PIXELS_DOCKER)
             kw = dict(
                 smart_lm_instance=instance,
                 prompt=prompt,
@@ -246,9 +201,7 @@ def _generate_qwen_detection(
 
         elif hasattr(instance, "is_sglang") and instance.is_sglang:
             from ...core.llm.backend_sglang_docker import generate_sglang
-            from ...core.detection.vlm_detection import VLM_MAX_PIXELS_DOCKER
 
-            image_paths, original_size, resized_size = _tensor_to_temp_jpegs(image, max_pixels=VLM_MAX_PIXELS_DOCKER)
             kw = dict(
                 smart_lm_instance=instance,
                 prompt=prompt,
@@ -267,9 +220,7 @@ def _generate_qwen_detection(
 
         elif hasattr(instance, "is_ollama") and instance.is_ollama:
             from ...core.llm.backend_ollama_docker import generate_ollama
-            from ...core.detection.vlm_detection import VLM_MAX_PIXELS_DOCKER
 
-            image_paths, original_size, resized_size = _tensor_to_temp_jpegs(image, max_pixels=VLM_MAX_PIXELS_DOCKER)
             result, _ = generate_ollama(
                 smart_lm_instance=instance,
                 prompt=prompt,
@@ -287,9 +238,7 @@ def _generate_qwen_detection(
 
         elif hasattr(instance, "is_llamacpp_docker") and instance.is_llamacpp_docker:
             from ...core.llm.backend_llamacpp_docker import generate_llamacpp
-            from ...core.detection.vlm_detection import VLM_MAX_PIXELS_DOCKER
 
-            image_paths, original_size, resized_size = _tensor_to_temp_jpegs(image, max_pixels=VLM_MAX_PIXELS_DOCKER)
             result, _ = generate_llamacpp(
                 smart_lm_instance=instance,
                 prompt=prompt,
@@ -348,14 +297,9 @@ def _generate_qwen_detection(
             )
             # Transformers path already parses Qwen detection JSON internally
             return result, data, None, None
-    finally:
-        _cleanup_temp_files(image_paths)
 
     # For non-Transformers backends: parse Qwen detection JSON from raw text
-    pil_img = tensor_to_pil(image)
-    if pil_img is None:
-        raise ValueError("Failed to convert image tensor to PIL Image")
-    img_size = original_size or (pil_img.width, pil_img.height)
+    img_size = original_size or tuple(reversed(image.shape[-3:-1]))
     data, cleaned = parse_qwen_detection_json(
         result,
         image_size=img_size,
@@ -1229,12 +1173,10 @@ class LoaderDetectionPipe(LanguagePanel, io.ComfyNode):
         out_datas = []
         queries = split_grounding_queries(task, user_input) if family_str != "YOLO" else []
 
-        for run_idx, single_image in enumerate(flat_images):
-            # Prep single image PIL and shape parameters
-            pil_image = tensor_to_pil(single_image)
-            if pil_image is None:
-                raise ValueError("Failed to convert input tensor to PIL Image")
-            image_h, image_w = pil_image.height, pil_image.width
+        batches = vision_batches(flat_images, instance, family_str, count=len(flat_images), detection=True)
+        register_execution_cleanup(batches.close)
+        for run_idx, (single_image, _) in enumerate(batches):
+            image_h, image_w = single_image.shape[-3:-1]
 
             empty_mask = torch.zeros((1, image_h, image_w), dtype=torch.float32)
             empty_segs = ((image_h, image_w), [])
@@ -1277,7 +1219,7 @@ class LoaderDetectionPipe(LanguagePanel, io.ComfyNode):
             nms_groups = None
 
             if family_str == "YOLO":
-                _, data, instance_masks = detect_yolo(yolo_model, pil_image, confidence=confidence, device=device)
+                _, data, instance_masks = detect_yolo(yolo_model, prepared(single_image).pil(), confidence=confidence, device=device)
                 data, instance_masks = _filter_yolo_by_class(data, instance_masks, user_input)
             else:
                 query_results = []

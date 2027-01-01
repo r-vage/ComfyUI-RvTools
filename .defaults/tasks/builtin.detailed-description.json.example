@@ -17,9 +17,10 @@
     "query": "single"
   },
   "handler": "chat",
+  "measure_framing": true,
   "result_format": "Text",
   "florence_operation": "detailed_caption",
-  "instructions": "Describe the image in one detailed paragraph. Cover each main subject's appearance, clothing, action and overall pose, their interactions, camera angle, setting and lighting. Include distinctive visible colors, textures and objects. Use natural pose descriptions; omit uncertain or unshown details without comment. Output only factual descriptive prose.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
+  "instructions": "Describe the image in one detailed paragraph. Start with the framing, viewpoint and position of the main subjects. Say how much of the picture they fill, what is visible from top to bottom and where there is open space. Establish whether the subject fits entirely in the picture or extends beyond it. Name an edge only when it visibly interrupts a specific feature. Use left and right from the viewer's perspective. Then describe each subject's appearance, pose, action and interactions, followed by setting, light, distinctive colors, textures and objects. Omit uncertain or unseen details. Output only factual descriptive prose.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
   "template": "",
   "internal": false,
   "enabled": true

@@ -4,6 +4,7 @@ import json
 import math
 from dataclasses import replace
 
+from .studio_clips import is_studio_clip
 from .minimax_h3_clips import H3ClipPlan
 from .minimax_h3_prompts import segment_prompt
 from .minimax_h3_segment_plan import validate_segment_plan
@@ -109,7 +110,7 @@ def publish_new_run_prompts(hidden, state=None):
               "loop_id": str(hidden.unique_id), "workflow_id": workflow.get("id") if isinstance(workflow, dict) else None}
     if state is not None:
         data = state.render
-        kind = "clips" if isinstance(data.plan, H3ClipPlan) or is_guided(data.plan) else "frames"
+        kind = "clips" if isinstance(data.plan, H3ClipPlan) or is_guided(data.plan) or is_studio_clip(data.plan) else "frames"
         packet.update(token=state.control.token, catalog={
             "source": data.prompt_source_id, "run": state.storage.run_directory or "",
             "parts": _part_rows(kind, data.plan, data.fps, data.prompts, data.first_part_prompt),
@@ -123,7 +124,7 @@ def apply_prompt_edits(data, edits, start, end=None, revision=None):
     if edits["source"] != data.prompt_source_id:
         raise ValueError("Prompt edits belong to another run. Read the selected run's prompts or disable Apply edits.")
     native = isinstance(data.plan, H3ClipPlan)
-    guided = is_guided(data.plan)
+    guided = is_guided(data.plan) or is_studio_clip(data.plan)
     wan = not native and data.plan.get("kind") == "WAN_LIPSYNC_PLAN"
     if wan:
         from .wan_timeline import wan_parts

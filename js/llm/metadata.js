@@ -1,3 +1,4 @@
+import { api } from '../comfy/index.js';
 import { onLanguageRegistryChanged } from './registry-events.js';
 import { showRvToolsToast } from '../shared/notifications.js';
 
@@ -13,7 +14,11 @@ export function invalidateMetadata() {
     cached.clear();
 }
 
-export function expireMetadataCache() { cached.clear(); }
+export function expireMetadataCache() {
+    // Let existing callers finish, but a manual refresh needs a fresh request.
+    pending.clear();
+    cached.clear();
+}
 
 async function request(path, fallback, cache = false) {
     if (cache && cached.has(path)) return cached.get(path);
@@ -21,11 +26,11 @@ async function request(path, fallback, cache = false) {
     const started = generation;
     const promise = (async () => {
         try {
-            const response = await fetch(path);
+            const response = await api.fetchApi(path);
             if (!response.ok) throw new Error(`Metadata request failed (HTTP ${response.status}).`);
             const value = await response.json();
             if (started !== generation) return fallback;
-            if (cache) cached.set(path, value);
+            if (cache && pending.get(path) === promise) cached.set(path, value);
             return value;
         } catch (error) {
             if (started === generation) showRvToolsToast('Could not refresh model information', error, 'warn');

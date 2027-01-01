@@ -75,6 +75,8 @@ _RE_CODE_FENCE_CLOSE = re.compile(r"\n?```\s*$")
 
 # Chat template tokens that sometimes leak into model output
 _RE_IM_TOKEN = re.compile(r"(?i)<\|?im_(start|end)\|?>|<im_(start|end)>|<\|endoftext\|>")
+_RE_RAW_ENVELOPE = re.compile(r"<(?:think|thinking|reasoning)>|\[(?:think|thinking|reasoning)\]", re.IGNORECASE)
+_RE_RAW_END = re.compile(r"(?:<\|?im_end\|?>|<\|endoftext\|>)\s*$", re.IGNORECASE)
 
 # ============================================================================
 # Pre-compiled regex patterns for strip_llm_prefixes()
@@ -223,10 +225,40 @@ def strip_thinking_tags(text: str) -> tuple[str, str]:
     if song is not None:
         return song, raw_text
 
-    cleaned_text = raw_text
+    cleaned_text = _strip_thinking_blocks(raw_text)
+    if not cleaned_text:
+        return raw_text, raw_text
+
+    song = protected_song_json(cleaned_text)
+    if song is not None:
+        return song, raw_text
+    cleaned_text = _RE_XML_ANY_TAG.sub("", cleaned_text).strip()
+    cleaned_text = _RE_BRACKET_ANY_TAG.sub("", cleaned_text).strip()
+    cleaned_text = _RE_CODE_FENCE_OPEN.sub("", cleaned_text).strip()
+    cleaned_text = _RE_CODE_FENCE_CLOSE.sub("", cleaned_text).strip()
+    cleaned_text = _RE_IM_TOKEN.sub("", cleaned_text).strip()
+    return cleaned_text, raw_text
+
+
+def final_answer(text: str) -> str:
+    """Consume leading reasoning envelopes without interpreting markup in the answer."""
+    answer = (text or "").strip()
+    while token := _RE_IM_TOKEN.match(answer):
+        answer = answer[token.end():].lstrip()
+    while opening := _RE_RAW_ENVELOPE.match(answer):
+        marker = opening[0]
+        closing = re.compile(re.escape(marker[0] + "/" + marker[1:]), re.IGNORECASE)
+        end = closing.search(answer, opening.end())
+        if not end:
+            return ""
+        answer = answer[end.end():].lstrip()
+    return _RE_RAW_END.sub("", answer).rstrip()
+
+
+def _strip_thinking_blocks(text: str) -> str:
 
     # Remove leaked chat template tokens (<|im_start|>, <|im_end|>, <|endoftext|>)
-    cleaned_text = _RE_IM_TOKEN.sub("", cleaned_text).strip()
+    cleaned_text = _RE_IM_TOKEN.sub("", text or "").strip()
 
     # Remove all wrapper tag blocks and handle orphan tags
     for tag in _THINKING_WRAPPER_TAGS:
@@ -254,27 +286,7 @@ def strip_thinking_tags(text: str) -> tuple[str, str]:
         ):
             cleaned_text = _RE_THINKING_BRACKET_ORPHAN_OPEN[tag].sub("", cleaned_text).strip()
 
-    # Safety check: if stripping left us with nothing, return original
-    if not cleaned_text:
-        return raw_text, raw_text
-
-    # Remove any remaining XML-style tags (but keep their content)
-    song = protected_song_json(cleaned_text)
-    if song is not None:
-        return song, raw_text
-    cleaned_text = _RE_XML_ANY_TAG.sub("", cleaned_text).strip()
-
-    # Remove any remaining bracket-style tags (but keep their content)
-    cleaned_text = _RE_BRACKET_ANY_TAG.sub("", cleaned_text).strip()
-
-    # Remove markdown code fences that some models add
-    cleaned_text = _RE_CODE_FENCE_OPEN.sub("", cleaned_text).strip()
-    cleaned_text = _RE_CODE_FENCE_CLOSE.sub("", cleaned_text).strip()
-
-    # Second pass for leaked tokens exposed after tag/fence removal
-    cleaned_text = _RE_IM_TOKEN.sub("", cleaned_text).strip()
-
-    return cleaned_text, raw_text
+    return cleaned_text
 
 
 def strip_llm_prefixes(text: str) -> str:
@@ -378,6 +390,12 @@ def repair_model_output_encoding(text: str) -> str:
 
 
 def clean_model_output(text: str) -> tuple[str, str]:
+    from .prompt_flow import raw_answer
+
+    if raw_answer.get():
+        answer = final_answer(text)
+        return answer, answer
+
     # Apply the shared output contract and retain the repaired pre-strip text.
     song = protected_song_json(text or "")
     if song is not None:

@@ -2416,6 +2416,8 @@ def check_model_completeness(
     hf_token: str | None = None,
     revision: str | None = None,
     required_files: list[str] | None = None,
+    *,
+    local_files_only: bool = False,
 ) -> tuple[bool, list[str]]:
     # Check if all required model files are present by reading the model index file.
     #
@@ -2471,11 +2473,9 @@ def check_model_completeness(
             break
 
     if not index_file:
-        # Retrieve the effective HF credential for repository metadata.
-        token = resolve_auth_token("huggingface", hf_token)
-
-        # No local index file - check if we can query HuggingFace repo to list files
-        if repo_id:
+        # Listing, fingerprinting and resolving a local file action must work offline.
+        if repo_id and not local_files_only:
+            token = resolve_auth_token("huggingface", hf_token)
             try:
                 from huggingface_hub import HfApi  # type: ignore
 
@@ -4007,15 +4007,34 @@ def ensure_model_path(
 # ============================================================================
 
 
+def _registered_model_folder(entry: dict[str, Any]) -> Path:
+    """Match the runtime folder order without scanning a provider or following a folder alias."""
+    from .model_acquisition import resolve_registered_model_path
+
+    path, incomplete = resolve_registered_model_path(entry, local_files_only=True)
+    folder = Path(path)
+    roots = {get_llm_models_path().resolve()}
+    if entry.get("family") == "Florence":
+        import folder_paths
+
+        roots.add((Path(folder_paths.models_dir) / "florence2").resolve())
+    if folder.name in {"", ".", ".."} or folder.is_symlink() or folder.parent.resolve() not in roots:
+        raise ValueError("Expected a model folder below the configured root")
+    if entry.get("backend") == "wd14":
+        # Missing verification sidecars require adoption, not a new model.
+        incomplete = not all((folder / name).is_file() for name in ("model.onnx", "selected_tags.csv"))
+    if incomplete or not folder.is_dir():
+        raise FileNotFoundError("No matching installed model folder was found")
+    return folder
+
+
 def _registered_model_verification_paths(
     entry: dict[str, Any],
     quantization: str | None = None,
 ) -> list[Path]:
     # Resolve only already-local artifacts selected by one registry entry.
     backend = entry.get("backend", "")
-    repo_id = entry.get("repo_id", "")
     name = entry.get("name", "")
-    llm_base = get_llm_models_path().resolve()
 
     if backend == "ollama":
         raise ValueError(
@@ -4033,16 +4052,6 @@ def _registered_model_verification_paths(
         if not model_path:
             raise FileNotFoundError(f"YOLO model file not found: {filename}")
         return [Path(model_path).resolve()]
-
-    def safe_child(base: Path, child_name: object) -> Path | None:
-        if not isinstance(child_name, str) or not child_name:
-            return None
-        candidate = (base / child_name).resolve()
-        try:
-            candidate.relative_to(base)
-        except ValueError:
-            raise ValueError("Registry model path escapes the configured model folder") from None
-        return candidate
 
     if backend in ("gguf", "llamacpp"):
         from .model_acquisition import (
@@ -4063,37 +4072,14 @@ def _registered_model_verification_paths(
             paths.append(Path(projector))
         return paths
 
-    explicit_local_path = entry.get("local_path")
-    if isinstance(explicit_local_path, str) and explicit_local_path.strip():
-        explicit_path = safe_child(llm_base, explicit_local_path)
-        if explicit_path is None or not explicit_path.exists():
-            raise FileNotFoundError("The registry entry's explicit local_path was not found")
-        if explicit_path.is_dir() and _critical_model_files(explicit_path):
-            return [explicit_path]
-        raise FileNotFoundError("The registry entry's explicit local_path has no verifiable model artifacts")
+    if entry.get("local_path"):
+        from .model_acquisition import _safe_local_registry_path
 
-    repo_folder = repo_id.rsplit("/", 1)[-1] if repo_id else ""
-    folder_names = []
-    for folder_name in (repo_folder, name):
-        if folder_name and folder_name not in folder_names:
-            folder_names.append(folder_name)
-
-    candidates = []
-    for folder_name in folder_names:
-        candidate = safe_child(llm_base, folder_name)
-        if candidate is not None:
-            candidates.append(candidate)
-    if entry.get("family") == "Florence":
-        import folder_paths  # type: ignore
-
-        florence_base = (Path(folder_paths.models_dir) / "florence2").resolve()
-        candidate = safe_child(florence_base, name)
-        if candidate is not None:
-            candidates.append(candidate)
-
-    for candidate in candidates:
-        if candidate.is_dir() and _critical_model_files(candidate):
-            return [candidate]
+        folder = _safe_local_registry_path(entry["local_path"])
+    else:
+        folder = _registered_model_folder(entry)
+    if folder.is_dir() and _critical_model_files(folder):
+        return [folder]
     raise FileNotFoundError("Model files were not found in the configured local folders")
 
 
@@ -4251,8 +4237,18 @@ def delete_model(display_name: str, quantization: str | None = None) -> Dict[str
         except OSError as e:
             return {"success": False, "error": f"Failed to delete {full_path}: {e}"}
 
-    llm_base = get_llm_models_path().resolve()
-    import folder_paths  # type: ignore
+    # Resolve relative to the real model root. A formerly registered path may
+    # now point at another model, including one inside that same root.
+    explicit_local_path = entry.get("local_path")
+    if explicit_local_path:
+        from .model_acquisition import _safe_local_registry_path
+
+        try:
+            explicit_target = _safe_local_registry_path(explicit_local_path)
+        except (ValueError, OSError) as error:
+            return {"success": False, "error": str(error)}
+        if explicit_target != get_llm_models_path().resolve() / explicit_local_path.strip().replace("\\", "/"):
+            return {"success": False, "error": "The registered local_path now contains a symbolic link"}
 
     if backend in ("gguf", "llamacpp"):
         from .model_acquisition import registry_gguf_quantization, resolve_registered_gguf_file
@@ -4274,58 +4270,21 @@ def delete_model(display_name: str, quantization: str | None = None) -> Dict[str
         invalidate_cache()
         return {"success": True, "deleted": str(candidate)}
 
-    explicit_local_path = entry.get("local_path")
-    if isinstance(explicit_local_path, str) and explicit_local_path.strip():
-        from .model_acquisition import _safe_local_registry_path
-
-        try:
-            candidate = _safe_local_registry_path(explicit_local_path)
-            if candidate.is_dir():
-                shutil.rmtree(candidate)
-            elif candidate.is_file():
-                candidate.unlink()
-                candidate.with_name(f"{candidate.name}.sha256").unlink(missing_ok=True)
-            else:
-                return {"success": False, "error": "The registered local_path was not found"}
-        except (OSError, ValueError) as error:
-            return {"success": False, "error": f"Failed to delete {explicit_local_path}: {error}"}
-        log.msg(_LOG_PREFIX, f"Deleted local registry model: {candidate}")
-        _invalidate_model_list_cache()
-        invalidate_cache()
-        return {"success": True, "deleted": str(candidate)}
-
-    # Transformers-compatible or WD14 — delete the model folder
-    candidates = []
-    if backend == "wd14":
-        wd14_name = repo_id.split("/")[-1] if "/" in repo_id else name
-        candidates.append(llm_base / wd14_name)
-    else:
-        # Transformers: check name, repo_id last component, and florence2/
-        candidates.append(llm_base / name)
-        if "/" in repo_id:
-            candidates.append(llm_base / repo_id.split("/")[-1])
-        if entry.get("family") == "Florence":
-            candidates.append(Path(folder_paths.models_dir) / "florence2" / name)
-
-    for folder in candidates:
-        if folder.exists() and folder.is_dir():
-            if folder.name in {"", ".", ".."} or folder.is_symlink() or folder.parent not in {
-                llm_base, Path(folder_paths.models_dir) / "florence2",
-            }:
-                return {"success": False, "error": "Expected a model folder below the configured root"}
-            try:
-                shutil.rmtree(folder)
-                log.msg(_LOG_PREFIX, f"Deleted model folder: {folder}")
-                _invalidate_model_list_cache()
-                invalidate_cache()
-                return {"success": True, "deleted": str(folder)}
-            except OSError as e:
-                return {"success": False, "error": f"Failed to delete {folder}: {e}"}
-
-    return {
-        "success": False,
-        "error": f"Model folder not found on disk for: {display_name}",
-    }
+    try:
+        candidate = explicit_target if explicit_local_path else _registered_model_folder(entry)
+        if candidate.is_dir():
+            shutil.rmtree(candidate)
+        elif candidate.is_file():
+            candidate.unlink()
+            candidate.with_name(f"{candidate.name}.sha256").unlink(missing_ok=True)
+        else:
+            return {"success": False, "error": "The registered local_path was not found"}
+    except (OSError, ValueError) as error:
+        return {"success": False, "error": f"Failed to delete {display_name}: {error}"}
+    log.msg(_LOG_PREFIX, f"Deleted local registry model: {candidate}")
+    _invalidate_model_list_cache()
+    invalidate_cache()
+    return {"success": True, "deleted": str(candidate)}
 
 
 def _delete_ollama_model(model_id: str) -> Dict[str, Any]:

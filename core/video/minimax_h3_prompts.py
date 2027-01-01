@@ -48,6 +48,12 @@ def native_sound_direction(global_prompt, sound_description):
     return visual.rstrip(), {key: value for key, value in embedded if value} | manual
 
 
+def no_generated_sound(sound_description):
+    """Only an explicit global opt-out applies to the whole cut, never a shot's own N/A."""
+    _, fields = native_sound_direction("", sound_description)
+    return all(fields.get(key, "").upper() == "N/A" for key in _AUDIO_ORDER)
+
+
 def apply_native_sound(prompt, overrides):
     visual, existing = _split_audio_sections(prompt)
     visual = visual.rstrip()
@@ -267,17 +273,46 @@ def prompt_items(value):
     return result or [""]
 
 
-def _guide_opening(prompt, crop_frames):
-    """Give the first shot time to settle without adding a cut or a visible-start cue."""
+def opening_guide(plan, task):
+    """Return the timing and type of cue for a fresh part, independent of prompt edits."""
+    metadata = plan.get("source_metadata") or {}
+    creator = metadata.get("creator") or {}
+    frames = task.get("crop_start_frames", 0)
+    if not creator.get("guide_opening") or frames < 3 or task.get("has_continuity"):
+        return None
+    start = task.get("has_start_guide")
+    reset = bool(start and metadata.get("picture_warmup_cuts"))
+    opening = task.get("task_index") == 0 and (start or task.get("conditioning_family") == "ref2va_active_reference")
+    if not (reset or opening):
+        return None
+    # One third of the actual hidden prefix, capped at one second.
+    return min(1000, round(frames * 1000 / (3 * H3_FPS))), reset
+
+
+def _guide_opening(prompt, ms, picture_reset):
+    """Time the change on H3's local clock, leaving the rest of warmup to settle."""
     visual, _ = _split_audio_sections(prompt)
     visual = visual.rstrip()
-    # Do not mistake a portrait aspect such as 9:16 for a shot timestamp.
+    # Respect authored sequences and grouped timings. A portrait aspect such
+    # as 9:16 alone is not a timestamp.
     if not visual or re.search(r"\b(?:at\s+\d+:\d{2}|\d+:\d{2}\.\d+|0+:\d{2})\b", visual, re.IGNORECASE):
         return prompt
-    # One third of the actual hidden prefix, capped at one second.
-    ms = min(1000, round(crop_frames * 1000 / (3 * H3_FPS)))
-    cue = (f"At 00:{ms // 1000:02}.{ms % 1000:03}, the subject is already in the described opening pose and framing. "
-           "Movement continues smoothly in sync with the audio.")
+    label = _SHOT_VISUAL.search(visual)
+    action = visual[label.end():].lstrip() if label else visual
+    first = _FIRST_SHOT.match(action)
+    if _SHOT_CUE.search(action, first.end() if first else 0):
+        return prompt
+    stamp = f"00:{ms // 1000:02}.{ms % 1000:03}"
+    if picture_reset:
+        cue = ("Begin in the original composition of <Picture 1> with the performance already in progress.\n"
+               f"[Shot 2] At {stamp}, the camera cuts directly to the described angle and shot size. "
+               "The subject is already in the requested starting pose. Follow the movement in one continuous shot. "
+               "The performance stays in sync with the supplied audio across the cut.")
+        if label and not first:
+            cue = "[Shot 1] " + cue
+    else:
+        cue = (f"At {stamp}, the subject is already in the described opening pose and framing. "
+               "Movement continues smoothly in sync with the audio.")
     return _visual_prompt(visual, cue, native=False, supplied_audio=True) + prompt[len(visual):]
 
 
@@ -289,11 +324,8 @@ def segment_prompt(prompts, prompt_index, first_part_prompt="", plan=None, task=
         return override
     if plan is not None and "reviewed_prompts" in plan:
         selected = plan["reviewed_prompts"][prompt_index]
-        creator = (plan.get("source_metadata") or {}).get("creator") or {}
-        if (creator.get("guide_opening") and task and task.get("task_index") == 0
-                and task.get("crop_start_frames", 0) >= 3
-                and (task.get("has_start_guide") or task.get("conditioning_family") == "ref2va_active_reference")):
-            return _guide_opening(selected, task["crop_start_frames"])
+        if task and (guide := opening_guide(plan, task)):
+            return _guide_opening(selected, *guide)
         return selected
     lines = prompt_items(prompts)
     selected = lines[prompt_index] if 0 <= prompt_index < len(lines) else lines[0]

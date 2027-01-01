@@ -51,6 +51,8 @@ class StoryboardTiming:
 
 
 def effective_format(task, choice):
+    if task.raw_output:
+        return "Text"
     if task.handler == "lyric_storyboard":
         return "Lyric storyboard"
     if choice != DEFAULT:

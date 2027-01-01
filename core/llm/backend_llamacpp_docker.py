@@ -8,10 +8,10 @@
 #
 # Docker image: ghcr.io/ggerganov/llama.cpp:server-cuda
 
-import base64
 import json
 import subprocess
 from .docker_utils import pull_docker_image
+from .vision_inputs import EncodedImage, jpeg_message
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -869,7 +869,7 @@ def wait_for_llamacpp_ready(
 def generate_llamacpp(
     smart_lm_instance,
     prompt: str,
-    image_paths: Optional[List[str]] = None,
+    image_paths: Optional[List[str | Path | EncodedImage]] = None,
     max_tokens: int = 1024,
     temperature: float = 0.7,
     top_p: float = 0.9,
@@ -888,7 +888,7 @@ def generate_llamacpp(
     # Args:
     #     smart_lm_instance: LlamaCppWrapper instance
     #     prompt: Text prompt
-    #     image_paths: Optional list of image file paths for vision
+    #     image_paths: Ordered in-memory JPEGs or image file paths
     #     max_tokens: Maximum tokens to generate
     #     temperature: Sampling temperature
     #     top_p: Top-p sampling
@@ -932,14 +932,7 @@ def generate_llamacpp(
     if image_paths:
         for img_path in image_paths:
             try:
-                with open(img_path, "rb") as f:
-                    img_data = base64.b64encode(f.read()).decode("utf-8")
-                content.append(
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/jpeg;base64,{img_data}"},
-                    }
-                )
+                content.append(jpeg_message(img_path))
             except Exception as e:
                 log.warning(_LOG_PREFIX, f"Failed to load image {img_path}: {e}")
 

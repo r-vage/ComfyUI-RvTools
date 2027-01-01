@@ -8,20 +8,23 @@ Use a short clip and a recording of your own for this tour. The examples below u
 
 ## Find a starting frame
 
-[![Load Video (Pipe) with a lighthouse clip paused at half a second and the trim controls open](../images/playlist.webp)](../panels/Video.md#load-video-pipe)
+[![Load Video shows the full portrait lighthouse clip at frame 12. Its filename and trim duration sit beside the thumbnail.](../images/controls/load-video.webp)](../panels/Video.md#load-video-pipe)
 
 1. Connect **Load Video (Pipe)** to **Load Video Outputs**. Add [Load Video Inputs](../panels/Video.md#load-video) for linked dimensions, fixed FPS or a reference range. Drop footage on the editor and select a thumbnail.
 2. Scrub in **Source** view. Step a frame at a time with the arrows next to Play. Click **Set start here** and **Preview trim**.
 3. Add a second **Sequence** clip. Drag the thumbnail to change the order. Choose **Overlay** for material that plays over a sequence clip.
-4. Click **Build joined preview**. Use **Joined** to check the cut and sound before sending `video` downstream.
+4. Choose clip **01** and open **Blend**. Both the wide ferry and portrait lighthouse fit in the source previews. Click **Build joined preview**. Use **Joined** to check the framing, cut and sound before sending `video` downstream.
 
 ## Frame stills for a video
 
 [![Load Image Timeline (Pipe) with the crop guide over the lighthouse still](../images/load-image-timeline.webp)](../panels/Video.md#load-image-timeline-pipe)
 
 1. Connect **Load Image Timeline (Pipe)** to **Load Image Timeline Outputs**. Add [Load Image Timeline Inputs](../panels/Video.md#load-image-timeline) if another node supplies the dimensions.
-2. Drop several stills onto the editor. Set **Canvas** to a square and drag the **Crop guide** to keep the lighthouse in view. **Review output** shows only the checked images.
-3. Connect `images` to **Preview Image** to check the fitted batch. For the soundtrack step below, connect `pipe` to **IO Image Timeline → pipe** to keep each still’s framing and blend settings.
+2. Drop several stills onto the editor. Set **Canvas** to a square. Select image **02**, choose **Crop** and drag the **Crop guide** left to keep the lighthouse. The thumbnail still shows the full wide picture.
+3. Switch between **Source** and **Output** to check what the square keeps. Choose **Pad** if you need both the lighthouse and the sun. **Review output** shows only the checked images.
+4. Connect `images` to **Preview Image** to check the fitted batch. For the soundtrack step below, connect `pipe` to **IO Image Timeline → pipe** to keep each still’s framing and blend settings.
+
+[Compare the two Blend panels and their portrait previews →](../Visual_Tour.md#media-loaders)
 
 ## Locate a scene
 

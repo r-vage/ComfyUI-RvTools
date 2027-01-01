@@ -32,19 +32,20 @@ async function upload(file, kind, signal) {
     return kind === 'image' ? result.files[0] : [result.subfolder, result.name].filter(Boolean).join('/');
 }
 
-async function addFiles(form, files, kind, existing, shot = null) {
-    const signal = form.events.signal, additions = [];
+async function addFiles(form, files, kind, existing, shot = null, parent = null) {
+    const signal = form.events.signal, current = form.config, additions = [];
     try {
-        for (const file of files) {
+        if (form.uploadSources) additions.push(...await form.uploadSources(files, kind));
+        else for (const file of files) {
             form.status.textContent = 'Opening ' + file.name;
-            additions.push(await upload(file, kind, signal));
+            additions.push({ file: await upload(file, kind, signal) });
         }
-        if (signal.aborted || !additions.length) return;
+        if (signal.aborted || current !== form.config || !additions.length) return;
         if (shot) {
             form.edit(() => {
                 const target = form.config.shots.find(s => s.id === shot.id);
                 if (!target) return;
-                const image = { id: uid(), kind, file: additions[0], shot_only: true };
+                const image = { id: uid(), kind, ...additions[0], shot_only: true };
                 form.config.media.push(image);
                 form.config.pending_images?.push(image);
                 target.image = image.id;
@@ -54,15 +55,21 @@ async function addFiles(form, files, kind, existing, shot = null) {
             return;
         }
         editSources(form, kind, sources => {
+            if (parent) {
+                if (sources.some(m => m.id === parent.id) && !sources.some(m => m.end_for === parent.id)) {
+                    sources.push({ id: uid(), kind, ...additions[0], shot_only: true, end_for: parent.id });
+                }
+                return;
+            }
             if (existing) {
                 const item = sources.find(m => m.id === existing.id);
                 if (!item) return;
                 item.original_file ??= item.file;
-                item.file = additions.shift();
+                Object.assign(item, additions.shift());
                 delete item.missing;
                 item.start = item.end = 0;
             }
-            for (const file of additions) sources.push({ id: uid(), kind, file });
+            for (const source of additions) sources.push({ id: uid(), kind, ...source });
         });
         if (kind !== 'image') await form.run('capture');
     } catch (error) {
@@ -87,17 +94,27 @@ function speaker() {
     return svg;
 }
 
-function tile(form, kind, item, drawer) {
+export function dropTile(form, kind, multiple, add) {
     const box = el('div', 'ct-tile');
-    const file = el('input'); file.type = 'file'; file.accept = accepted[kind]; file.multiple = !item; file.hidden = true;
-    file.onchange = () => addFiles(form, [...file.files], kind, item);
+    const file = el('input'); file.type = 'file'; file.accept = accepted[kind]; file.multiple = multiple; file.hidden = true;
+    file.onchange = () => add([...file.files]);
+    box.append(file);
+    if (form.mediaDrops) {
+        // Studio delegates file drops across the whole library, including the space between tiles.
+        form.mediaDrops.set(box, add);
+        return {box, file};
+    }
     box.ondragover = event => { event.stopPropagation(); event.preventDefault(); box.classList.add('ct-over'); };
     box.ondragleave = () => box.classList.remove('ct-over');
     box.ondrop = event => {
         event.preventDefault(); event.stopPropagation(); box.classList.remove('ct-over');
-        if (event.dataTransfer.files.length) addFiles(form, [...event.dataTransfer.files], kind, item);
+        if (event.dataTransfer.files.length) add([...event.dataTransfer.files]);
     };
-    box.append(file);
+    return {box, file};
+}
+
+function tile(form, kind, item, drawer) {
+    const {box, file} = dropTile(form, kind, !item, files => addFiles(form, files, kind, item));
     if (!item) {
         const add = button('+', 'Choose ' + kind + ' files or drop them here to add sources in order.', () => file.click(), 'Add ' + kind);
         add.className = 'ct-drop'; box.append(add); return box;
@@ -133,6 +150,28 @@ function tile(form, kind, item, drawer) {
     return box;
 }
 
+function imagePair(form, start, end, drawer, index) {
+    const pair = el('div', 'vs-image-pair');
+    const first = tile(form, 'image', start, drawer);
+    first.dataset.dropLabel = 'Replace image ' + index;
+    pair.append(first);
+    if (end) {
+        const last = tile(form, 'image', end, drawer);
+        last.dataset.dropLabel = 'Replace last image for ' + index;
+        last.classList.add('vs-last');
+        pair.append(last);
+    } else {
+        const {box, file} = dropTile(form, 'image', false, files => addFiles(form, files, 'image', null, null, start));
+        box.dataset.dropLabel = 'Add last image for ' + index;
+        const add = button('+ Last', 'Optional closing picture for this start in First and last modes. Build timeline to apply. A shot’s Last frame selection takes priority.',
+            () => file.click(), 'Add last image for ' + index);
+        add.className = 'ct-drop';
+        box.append(add);
+        pair.append(box);
+    }
+    return pair;
+}
+
 function sourceDetails(form, kind, item, file, ref, drawer) {
     const details = el('div', 'ct-stack');
     details.append(el('strong', 'ct-source-name', form.name(item)));
@@ -140,17 +179,22 @@ function sourceDetails(form, kind, item, file, ref, drawer) {
     const move = direction => editSources(form, kind, all => {
         const a = all.findIndex(s => s.id === item.id);
         let b = a + direction;
-        while (all[b] && all[b].kind !== kind) b += direction;
+        while (all[b] && (all[b].kind !== kind || all[b].end_for)) b += direction;
         if (all[b]) [all[a], all[b]] = [all[b], all[a]];
     });
-    controls.append(button('←', 'Move this source one place earlier in the row.', () => move(-1), 'Move source left'),
-        button('→', 'Move this source one place later in the row.', () => move(1), 'Move source right'),
+    if (!item.end_for) controls.append(button('←', 'Move this source one place earlier in the row.', () => move(-1), 'Move source left'),
+        button('→', 'Move this source one place later in the row.', () => move(1), 'Move source right'));
+    controls.append(
         button('Replace', kind === 'image' ? 'Choose a new picture for this slot. Build timeline updates its uses.'
             : 'Choose a new file for every use of this slot. This resets its trim points.', () => file.click()),
         button('×', 'Remove this slot from Sources. The file stays on disk.',
             () => editSources(form, kind, sources => form.controller.state.remove(item, sources)), 'Remove source'));
     if (item.binding && item.file) controls.append(button('Reset', 'Remove the local replacement and read the connected source again.', () => {
-        editSources(form, kind, all => { delete all.find(s => s.id === item.id).file; });
+        editSources(form, kind, all => {
+            const source = all.find(s => s.id === item.id);
+            delete source.file;
+            delete source.storage;
+        });
         if (kind !== 'image') form.run('capture');
     }));
     if (ref && !item.missing) {
@@ -205,7 +249,22 @@ export function sources(form) {
         }));
     for (const kind of kinds) {
         const row = el('div', 'ct-source ct-card');
-        const items = kind === 'image' ? form.controller.state.imageSources : form.config.media.filter(m => m.kind === kind);
+        if (form.mediaDrops) row.dataset.kind = kind;
+        if (kind === 'video' && form.config.studio && form.config.run?.source_guidance?.prepared_guide) {
+            const originals = form.config.original_media?.filter(m => m.kind === 'video') ?? [];
+            const header = el('div', 'ct-line');
+            header.append(el('strong', '', 'Footage'), el('span', 'ct-hint', String(originals.length)));
+            if (originals.length && originals.every(m => m.file)) {
+                header.append(button('Preview', 'Review the original uploads used by the saved run.',
+                    () => form.run('preview_video'), 'Preview original footage'));
+            }
+            header.append(el('span', 'ct-hint', 'Clear takes or branch the project to change sources.'));
+            row.append(header);
+            grid.append(row);
+            continue;
+        }
+        const sources = kind === 'image' ? form.controller.state.imageSources : form.config.media.filter(m => m.kind === kind);
+        const items = sources.filter(m => !m.end_for);
         const line = el('div', 'ct-line');
         line.append(el('strong', '', ({image:'Images',video:'Footage',audio:'Recordings'})[kind]), el('span', 'ct-hint', String(items.length)));
         if (kind === 'image') {
@@ -216,7 +275,10 @@ export function sources(form) {
         if (kind === 'audio') line.append(form.audioChoice('master', 'Use'));
         const slots = el('div', 'ct-slots'), drawer = el('div', 'ct-source-drawer');
         slots.dataset.kind = kind;
-        for (const item of items) slots.append(tile(form, kind, item, drawer));
+        if (kind === 'image' && form.config.studio) {
+            const ends = new Map(sources.filter(m => m.end_for).map(m => [m.end_for, m]));
+            items.forEach((item, i) => slots.append(imagePair(form, item, ends.get(item.id), drawer, i + 1)));
+        } else for (const item of items) slots.append(tile(form, kind, item, drawer));
         row.append(line, tile(form, kind), slots);
         if (drawer.childElementCount) row.append(drawer);
         grid.append(row);

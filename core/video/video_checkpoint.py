@@ -8,6 +8,7 @@ from uuid import uuid4
 import numpy as np
 import torch
 
+from . import studio_clips
 from .frame_timeline import FrameTimeline
 from ..image.image_helpers import flatten_images, unwrap_value
 from ..storage.json_store import read_json_object, write_json_object
@@ -39,7 +40,7 @@ from .video_run import (
     run_revision,
 )
 from .video_scene_transitions import picture_context
-from .video_source_guidance import GuideMedia, capture_guide, is_guided
+from .video_source_guidance import GUIDED_KIND, GuideMedia, capture_guide, is_guided
 from .wan_timeline import WAN_KIND
 
 CHECKPOINT = "checkpoint.json"
@@ -100,14 +101,16 @@ def render_inputs(plan, width, height, **kwargs):
         and all(isinstance(item, str) for item in data.prompts)
     ):
         raise ValueError("Run prompts must be text or a list of text.")
-    if is_guided(plan):
+    if studio_clips.is_studio_clip(plan):
+        studio_clips.check_references(plan, len(flatten_images(data.images)))
+    elif is_guided(plan):
         from .video_guided_conditioning import resolve_control_weights
 
         if not isinstance(data.source_video, GuideMedia):
             plan = {**plan, "settings": resolve_control_weights(plan["family"], plan["settings"])}
         image_count = len(flatten_images(data.images))
         if any(index is not None and (type(index) is not int or not 0 <= index < image_count)
-               for index in (part["image_index"] for part in plan["clips"])):
+               for part in plan["clips"] for index in (part["image_index"], part.get("end_index"))):
             raise ValueError("A source-guided part refers to an unavailable target image.")
         data = replace(data, plan=plan, source_video=capture_guide(data.source_video, plan, width, height))
     elif kind == "clips":
@@ -296,6 +299,10 @@ def load_checkpoint(run_path):
             raise ValueError("Invalid checkpoint reference image.")
         images.append(torch.from_numpy(array))
     plan = value["plan"]
+    # Eclipse used the same guided clip schema under its original plan ID.
+    # Normalize only the in-memory plan before dispatching to the clip reader.
+    if plan.get("kind") == "ECLIPSE_GUIDED_VIDEO":
+        plan = {**plan, "kind": GUIDED_KIND}
     metadata = plan.get("source_metadata") or {}
     if ((value["kind"] == "clips" or plan.get("kind") == PLAN_KIND) and metadata.get("guidance") == "Active reference"
             and metadata.get("creator") and not value.get("active_reference_fit")):
@@ -305,6 +312,9 @@ def load_checkpoint(run_path):
     source_video = None
     if is_guided(plan):
         source_video = GuideMedia(_contained_file(root, value["motion_source"]))
+    elif studio_clips.is_studio_clip(plan):
+        if value["kind"] != "clips":
+            raise ValueError("A native Studio checkpoint must contain video clips.")
     elif value["kind"] == "clips":
         plan = H3ClipPlan(tuple(H3Clip(**item) for item in plan["clips"]), plan["total_frames"],
                           plan["audio_source"], audios["audio"], plan["report"],

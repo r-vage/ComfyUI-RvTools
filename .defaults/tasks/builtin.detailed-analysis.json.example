@@ -17,9 +17,10 @@
     "query": "single"
   },
   "handler": "chat",
+  "measure_framing": true,
   "result_format": "Text",
   "florence_operation": null,
-  "instructions": "Analyze the image thoroughly in connected paragraphs. Examine each subject's appearance, clothing, overall pose, action and interaction with others. Describe spatial relationships, foreground and background details, camera angle, composition, focus, colors, textures and lighting. Explain how these visual choices shape the composition without guessing intent. Omit uncertain or unshown details without comment. Output only the analysis, without headings.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
+  "instructions": "Analyze the image thoroughly in connected paragraphs. Begin with the framing, viewpoint and composition. Establish where each main subject lies in the frame, how much is visible and how much space surrounds it. When a subject visibly extends past a frame edge, identify which part it crosses and the approximate portion in view. Use the viewer's left and right. Distinguish the frame boundary from objects blocking the view or a subject turning away.\n\nExamine each subject's visible appearance, clothing, pose, action and interactions. Explain how spatial relationships, foreground and background details, focus, colors, textures and lighting shape the composition without guessing intent. Omit uncertain or unseen details. Output only the analysis, without headings.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
   "template": "",
   "internal": false,
   "enabled": true

@@ -57,9 +57,9 @@ function taskOptions(analysis, tasks, loader, match) {
         }
     }
     for (const t of tasks) {
-        // The scene collector reads structured observations. Drafts require one prompt per shot.
+        // Scene tasks use sampled video. Drafts require one prompt per shot.
         const scene = ['scene_description', 'scene_motion', 'scene_transfer'].includes(t.handler);
-        const draft = (t.output === 'text' && t.handler !== 'lyric_storyboard' && t.input.text !== 'none')
+        const draft = (!scene && t.output === 'text' && t.handler !== 'lyric_storyboard' && t.input.text !== 'none')
             || ['h3_scene', 'h3_t2va', 'h3_i2va'].includes(t.handler);
         if (analysis ? scene : draft) options.push([t.id, t.name]);
     }
@@ -131,7 +131,10 @@ function section(role, state, { loader, defaults, models, limits, match, menu, u
             else if (id === 'loader') note.textContent = 'Choose a task on the loader that returns one prompt per shot.';
             else {
                 const task = tasks.find(t => t.id === id);
-                note.textContent = task?.handler === 'scene_transfer'
+                note.textContent = task?.raw_output && analysis && task.handler === 'scene_transfer'
+                    ? 'Raw output uses the assigned picture first, then video frames. Set their roles in the task instructions. The answer becomes the draft.'
+                    : task?.raw_output ? 'Raw output uses the model’s answer directly as the draft.'
+                    : task?.handler === 'scene_transfer'
                     ? 'Enable Describe on the video. Each shot uses its assigned picture for identity, hair and clothing. No reference gives motion only.'
                     : task?.description ?? '';
             }
@@ -177,7 +180,7 @@ export function openWriterSetup(form) {
         const { lmLimits: limits, draftTasks, writerDefaults: defaults } = form.controller.spec;
         state.writer_mode ??= loader.model || !defaults ? 'loader' : 'creator';
         const modes = [];
-        if (defaults) modes.push(['creator', 'Timeline Creator']);
+        if (defaults) modes.push(['creator', form.config.studio ? 'Timeline Studio' : 'Timeline Creator']);
         if (loader.model) modes.push(['loader', 'Connected Smart LM Loader']);
         const edits = new Map([[state.writer_mode, state]]);
         function render(mode) {
@@ -191,7 +194,8 @@ export function openWriterSetup(form) {
             const local = mode === 'creator';
             const select = choices(modes, mode, render);
             execution.replaceChildren(field('Run Smart LM in', select,
-                'Timeline Creator copies the connected model and limits, then returns drafts directly to the shot editor.'));
+                form.config.studio ? 'Run the selected models inside Studio and return the drafts to the shot editor.' :
+                    'Timeline Creator copies the connected model and limits, then returns drafts directly to the shot editor.'));
             if (local && defaults) {
                 const keep = el('input');
                 keep.type = 'checkbox';

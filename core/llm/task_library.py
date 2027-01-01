@@ -97,7 +97,7 @@ def validate_task(value):
     }
     version = 2
     if isinstance(value, dict):
-        keys.update(value.keys() & {"result_format", "stages", "series_mode", "clip_format"})
+        keys.update(value.keys() & {"result_format", "stages", "series_mode", "clip_format", "raw_output", "measure_framing"})
     if (
         not isinstance(value, dict)
         or set(value) != keys
@@ -127,6 +127,14 @@ def validate_task(value):
         or any(not isinstance(v, str) or v not in {"loader", "detection"} for v in value["nodes"])
     ):
         raise ValueError("Task nodes must contain loader and/or detection.")
+    for key in ("raw_output", "measure_framing"):
+        if type(value.get(key, False)) is not bool:
+            raise ValueError(f"Task {key} must be a Boolean.")
+    if value.get("raw_output") and (
+        "detection" in value["nodes"] or value["internal"]
+        or HANDLERS[value["handler"]] in {"geometry", "native"}
+    ):
+        raise ValueError("Raw output requires an editable Smart LM text or vision task.")
     if (
         not isinstance(value["aliases"], list)
         or len(value["aliases"]) > 32
@@ -159,7 +167,7 @@ def validate_task(value):
         and input_spec["images"] != "required"
     ):
         raise ValueError("This operation requires image input.")
-    if value["handler"] == "magic_prompt":
+    if value["handler"] == "magic_prompt" and not value.get("raw_output"):
         from .magic_prompt import instructions
 
         instructions(value["instructions"])
@@ -217,6 +225,20 @@ class Task:
         return self.definition["handler"]
 
     @property
+    def raw_output(self):
+        return self.definition.get("raw_output", False)
+
+    @property
+    def measure_framing(self):
+        return (
+            self.definition.get("measure_framing", False)
+            and not self.raw_output
+            and self.needs_image
+            and self.id not in {"builtin.ocr", "builtin.appearance-description"}
+            and self.handler in {"chat", "scene_motion", "scene_transfer"}
+        )
+
+    @property
     def florence_id(self):
         return self.definition["florence_operation"]
 
@@ -239,7 +261,7 @@ class Task:
 
     @property
     def output(self):
-        return HANDLERS[self.handler]
+        return "text" if self.raw_output else HANDLERS[self.handler]
 
     @property
     def story_clip_format(self):
@@ -513,14 +535,15 @@ def catalog_metadata(entry, kind):
                 "group": task.definition["group"],
                 "description": task.definition["description"],
                 "handler": task.handler,
+                "raw_output": task.raw_output,
                 "stage_set": stage_set(task),
                 "series_mode": task.definition.get("series_mode", "planned"),
                 "output": task.output,
                 "input": task.definition["input"],
-                "supports_story_clips": bool(task.story_clip_format),
+                "supports_story_clips": not task.raw_output and bool(task.story_clip_format),
                 "accepts_lyrics": task.handler in LYRIC_CONSUMERS,
-                "formats": compatible(task.handler, task.definition["input"]["images"]),
-                "result_format": task.definition.get("result_format", "Task default"),
+                "formats": ["Task default", "Text"] if task.raw_output else compatible(task.handler, task.definition["input"]["images"]),
+                "result_format": "Text" if task.raw_output else task.definition.get("result_format", "Task default"),
                 "florence_operation": task.florence_id,
                 "issue": model_issue(task, entry, kind),
                 "revision": task.revision,
@@ -586,7 +609,7 @@ def save_task(reference, revision, changes, *, copy_as_new=False):
         if current is not None and current.revision != revision:
             raise TaskConflict("This task changed since you opened it. Your draft is retained; reload before saving.")
         value = copy.deepcopy(current.definition) if current else new_task()
-        editable = (set(value) | {"result_format", "stages", "series_mode"}) - {
+        editable = (set(value) | {"result_format", "stages", "series_mode", "raw_output", "measure_framing"}) - {
             "version",
             "id",
             "aliases",

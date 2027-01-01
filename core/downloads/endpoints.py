@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 import threading
 import time
 import uuid
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from aiohttp import web  # type: ignore
@@ -14,12 +15,11 @@ from server import PromptServer  # type: ignore
 
 from ..runtime.logger import log
 from ..security.request_security import global_mutation_denial, read_json_object_request
-from .manager import get_manager
+from .manager import MAX_BUNDLE_BYTES, MAX_QUEUE_BATCH, get_manager
 from .providers import get_destination_categories, inspect_provider
 
 _LOG_PREFIX = "DownloadManagerEndpoints"
 _MAX_PAGE_SIZE = 100
-_MAX_QUEUE_BATCH = 128
 _INSPECTION_TTL_SECONDS = 30 * 60
 _MAX_INSPECTIONS = 8
 _SORT_FIELDS = {
@@ -34,12 +34,31 @@ _SORT_FIELDS = {
 _REGISTERED = False
 
 
+def _freeze(value: Any) -> Any:
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    return value
+
+
+def _unfreeze(value: Any) -> Any:
+    if isinstance(value, MappingProxyType):
+        return {key: _unfreeze(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_unfreeze(item) for item in value]
+    return value
+
+
 class InspectionStore:
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        self._items: dict[str, dict[str, Any]] = {}
+        self._items: dict[str, Mapping[str, Any]] = {}
 
     def add(self, metadata: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+        # Store a private snapshot once. Readers only filter into new lists and
+        # copy the bounded page or selection they return to a caller.
+        record = {"metadata": _freeze(metadata), "rows": _freeze(rows)}
         now = time.monotonic()
         with self._lock:
             self._prune_locked(now)
@@ -47,21 +66,17 @@ class InspectionStore:
                 oldest = min(self._items, key=lambda key: self._items[key]["created"])
                 self._items.pop(oldest, None)
             inspection_id = str(uuid.uuid4())
-            self._items[inspection_id] = {
-                "created": now,
-                "metadata": copy.deepcopy(metadata),
-                "rows": copy.deepcopy(rows),
-            }
+            self._items[inspection_id] = MappingProxyType({"created": now, **record})
             return inspection_id
 
-    def get(self, inspection_id: str) -> dict[str, Any]:
+    def get(self, inspection_id: str) -> Mapping[str, Any]:
         now = time.monotonic()
         with self._lock:
             self._prune_locked(now)
             item = self._items.get(inspection_id)
             if item is None:
                 raise KeyError("Inspection expired or was not found")
-            return copy.deepcopy(item)
+            return item
 
     def _prune_locked(self, now: float) -> None:
         expired = [key for key, item in self._items.items() if now - item["created"] > _INSPECTION_TTL_SECONDS]
@@ -73,6 +88,8 @@ _INSPECTIONS = InspectionStore()
 
 
 def _error_response(error: BaseException, *, default_status: int = 500) -> web.Response:
+    if isinstance(error, web.HTTPException):
+        return web.Response(status=error.status, body=error.body, content_type=error.content_type)
     if isinstance(error, KeyError):
         status = 404
     elif isinstance(error, BlockingIOError):
@@ -114,16 +131,16 @@ def _job_ids(payload: dict[str, Any]) -> list[str]:
     values = payload.get("job_ids")
     if (
         not isinstance(values, list)
-        or not 1 <= len(values) <= _MAX_QUEUE_BATCH
+        or not 1 <= len(values) <= MAX_QUEUE_BATCH
         or not all(isinstance(value, str) and 1 <= len(value) <= 64 for value in values)
     ):
         raise ValueError(
-            f"Select between 1 and {_MAX_QUEUE_BATCH} valid download jobs",
+            f"Select between 1 and {MAX_QUEUE_BATCH} valid download jobs",
         )
     return list(dict.fromkeys(values))
 
 
-def _filter_rows(rows: list[dict[str, Any]], options: dict[str, Any]) -> list[dict[str, Any]]:
+def _filter_rows(rows: Sequence[Mapping[str, Any]], options: dict[str, Any]) -> list[Mapping[str, Any]]:
     query = _bounded_string(options.get("query"), "Search query", 256).casefold()
     compatible_only = options.get("compatible_only", True)
     show_unsupported = options.get("show_unsupported", False)
@@ -155,7 +172,7 @@ def _filter_rows(rows: list[dict[str, Any]], options: dict[str, Any]) -> list[di
     if sort_by not in _SORT_FIELDS or sort_dir not in {"asc", "desc"}:
         raise ValueError("Invalid inspection sort")
 
-    def sort_key(row: dict[str, Any]) -> tuple[bool, Any, str]:
+    def sort_key(row: Mapping[str, Any]) -> tuple[bool, Any, str]:
         value = row.get(sort_by)
         normalized = value.casefold() if isinstance(value, str) else value
         return value is None, normalized if normalized is not None else "", row["remote_path"].casefold()
@@ -177,8 +194,8 @@ def _page(inspection_id: str, options: dict[str, Any]) -> dict[str, Any]:
     return {
         "success": True,
         "inspection_id": inspection_id,
-        "inspection": item["metadata"],
-        "rows": filtered[start : start + page_size],
+        "inspection": _unfreeze(item["metadata"]),
+        "rows": _unfreeze(filtered[start : start + page_size]),
         "page": page,
         "page_size": page_size,
         "filtered_total": len(filtered),
@@ -204,6 +221,53 @@ def _mutation_denial(request: web.Request) -> web.Response | None:
     return global_mutation_denial(request)
 
 
+def _enqueue(inspection_id: str, payload: dict[str, Any]) -> web.Response:
+    inspection = _INSPECTIONS.get(inspection_id)
+    selection = payload.get("selection")
+    if not isinstance(selection, dict):
+        raise TypeError("Selection must be a JSON object")
+    if selection.get("all_filtered") is True:
+        options = selection.get("filter", {})
+        if not isinstance(options, dict):
+            raise TypeError("Queue filters must be a JSON object")
+        rows = _filter_rows(inspection["rows"], options)
+        excluded = selection.get("excluded_keys", [])
+        if not isinstance(excluded, list) or not all(isinstance(key, str) for key in excluded):
+            raise TypeError("Excluded keys must be a string array")
+        excluded_set = set(excluded)
+        rows = [row for row in rows if row["key"] not in excluded_set]
+    else:
+        rows_by_key = {row["key"]: row for row in inspection["rows"]}
+        keys = selection.get("file_keys", [])
+        if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
+            raise TypeError("Selected file keys must be a string array")
+        if any(key not in rows_by_key for key in keys):
+            raise ValueError("Selected files are missing from this inspection. Get the file list again.")
+        rows = [rows_by_key[key] for key in dict.fromkeys(keys)]
+    if not rows or len(rows) > MAX_QUEUE_BATCH:
+        raise ValueError(f"Select between 1 and {MAX_QUEUE_BATCH} files per queue request")
+    bulk = payload.get("bulk", {})
+    overrides = payload.get("overrides", {})
+    if not isinstance(bulk, dict) or not isinstance(overrides, dict):
+        raise TypeError("Queue assignments must be JSON objects")
+    manager = get_manager()
+    pairs = []
+    for row in rows:
+        override = overrides.get(row["key"], {})
+        if not isinstance(override, dict):
+            raise TypeError("Per-file assignment must be a JSON object")
+        assignment = {**bulk, **override}
+        pairs.append((_unfreeze(row), assignment))
+    jobs = manager.enqueue_many(pairs)
+    return web.json_response(
+        {
+            "success": True,
+            "jobs": jobs,
+            "file_jobs": {row["key"]: job["uuid"] for row, job in zip(rows, jobs, strict=True)},
+        }
+    )
+
+
 def initialize_endpoints() -> None:
     global _REGISTERED
     if _REGISTERED:
@@ -212,7 +276,7 @@ def initialize_endpoints() -> None:
 
     @routes.get("/rvtools/models/download-manager/categories")
     async def categories_endpoint(_request: web.Request) -> web.Response:
-        return web.json_response({"success": True, "categories": get_destination_categories()})
+        return web.json_response({"success": True, "categories": await asyncio.to_thread(get_destination_categories)})
 
     @routes.post("/rvtools/models/download-manager/inspect")
     async def inspect_endpoint(request: web.Request) -> web.Response:
@@ -230,7 +294,7 @@ def initialize_endpoints() -> None:
                 locator,
                 revision,
             )
-            inspection_id = _INSPECTIONS.add(metadata, rows)
+            inspection_id = await asyncio.to_thread(_INSPECTIONS.add, metadata, rows)
             options = {
                 "page": payload.get("page", 1),
                 "page_size": payload.get("page_size", 50),
@@ -240,7 +304,7 @@ def initialize_endpoints() -> None:
                 "sort_by": payload.get("sort_by", "supported"),
                 "sort_dir": payload.get("sort_dir", "desc"),
             }
-            return web.json_response(_page(inspection_id, options))
+            return web.json_response(await asyncio.to_thread(_page, inspection_id, options))
         except Exception as error:  # noqa: BLE001 - endpoint sanitizes provider failures
             log.warning(_LOG_PREFIX, f"Inspection failed: {type(error).__name__}")
             return _error_response(error)
@@ -248,13 +312,14 @@ def initialize_endpoints() -> None:
     @routes.get("/rvtools/models/download-manager/inspection/{inspection_id}")
     async def inspection_page_endpoint(request: web.Request) -> web.Response:
         try:
-            return web.json_response(_page(request.match_info["inspection_id"], _query_options(request)))
+            page = await asyncio.to_thread(_page, request.match_info["inspection_id"], _query_options(request))
+            return web.json_response(page)
         except (KeyError, TypeError, ValueError) as error:
             return _error_response(error)
 
     @routes.get("/rvtools/models/download-manager/queue")
     async def queue_endpoint(_request: web.Request) -> web.Response:
-        return web.json_response(get_manager().snapshot())
+        return web.json_response(await asyncio.to_thread(get_manager().snapshot))
 
     @routes.get("/rvtools/models/download-manager/queue/{job_uuid}/loader-result")
     async def loader_result_endpoint(request: web.Request) -> web.Response:
@@ -275,54 +340,16 @@ def initialize_endpoints() -> None:
         if denial is not None:
             return denial
         try:
-            payload = await read_json_object_request(request)
+            # Per-file names, subfolders and root identities can exceed the
+            # default request limit across a full 128-file selection.
+            payload = await read_json_object_request(request, max_bytes=MAX_BUNDLE_BYTES)
             inspection_id = _bounded_string(
                 payload.get("inspection_id"),
                 "Inspection ID",
                 64,
                 required=True,
             )
-            inspection = _INSPECTIONS.get(inspection_id)
-            selection = payload.get("selection")
-            if not isinstance(selection, dict):
-                raise TypeError("Selection must be a JSON object")
-            rows_by_key = {row["key"]: row for row in inspection["rows"]}
-            if selection.get("all_filtered") is True:
-                rows = _filter_rows(inspection["rows"], selection.get("filter", {}))
-                excluded = selection.get("excluded_keys", [])
-                if not isinstance(excluded, list) or not all(isinstance(key, str) for key in excluded):
-                    raise TypeError("Excluded keys must be a string array")
-                excluded_set = set(excluded)
-                rows = [row for row in rows if row["key"] not in excluded_set]
-            else:
-                keys = selection.get("file_keys", [])
-                if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
-                    raise TypeError("Selected file keys must be a string array")
-                if any(key not in rows_by_key for key in keys):
-                    raise ValueError("Selected files are missing from this inspection. Get the file list again.")
-                rows = [rows_by_key[key] for key in dict.fromkeys(keys)]
-            if not rows or len(rows) > _MAX_QUEUE_BATCH:
-                raise ValueError(f"Select between 1 and {_MAX_QUEUE_BATCH} files per queue request")
-            bulk = payload.get("bulk", {})
-            overrides = payload.get("overrides", {})
-            if not isinstance(bulk, dict) or not isinstance(overrides, dict):
-                raise TypeError("Queue assignments must be JSON objects")
-            manager = get_manager()
-            pairs = []
-            for row in rows:
-                override = overrides.get(row["key"], {})
-                if not isinstance(override, dict):
-                    raise TypeError("Per-file assignment must be a JSON object")
-                assignment = {**bulk, **override}
-                pairs.append((row, assignment))
-            jobs = manager.enqueue_many(pairs)
-            return web.json_response(
-                {
-                    "success": True,
-                    "jobs": jobs,
-                    "file_jobs": {row["key"]: job["uuid"] for row, job in zip(rows, jobs, strict=True)},
-                }
-            )
+            return await asyncio.to_thread(_enqueue, inspection_id, payload)
         except Exception as error:  # noqa: BLE001 - endpoint reports bounded validation errors
             return _error_response(error)
 
@@ -334,8 +361,36 @@ def initialize_endpoints() -> None:
         try:
             payload = await read_json_object_request(request)
             job_uuid = _bounded_string(payload.get("job_uuid"), "Job UUID", 64, required=True)
-            return web.json_response({"success": True, "status": get_manager().cancel(job_uuid)})
+            return web.json_response({"success": True, "status": await asyncio.to_thread(get_manager().cancel, job_uuid)})
         except Exception as error:  # noqa: BLE001 - endpoint reports bounded validation errors
+            return _error_response(error)
+
+    @routes.post("/rvtools/models/download-manager/queue/confirm-folder")
+    async def confirm_folder_endpoint(request: web.Request) -> web.Response:
+        denial = _mutation_denial(request)
+        if denial is not None:
+            return denial
+        try:
+            payload = await read_json_object_request(request)
+            job_uuid = _bounded_string(payload.get("job_uuid"), "Job UUID", 64, required=True)
+            identity = _bounded_string(payload.get("root_identity"), "Folder identity", 64, required=True)
+            await asyncio.to_thread(get_manager().confirm_folder, job_uuid, identity)
+            return web.json_response({"success": True})
+        except Exception as error:  # noqa: BLE001 - bounded validation errors
+            return _error_response(error)
+
+    @routes.post("/rvtools/models/download-manager/queue/recover-partial")
+    async def recover_partial_endpoint(request: web.Request) -> web.Response:
+        denial = _mutation_denial(request)
+        if denial is not None:
+            return denial
+        try:
+            payload = await read_json_object_request(request)
+            job_uuid = _bounded_string(payload.get("job_uuid"), "Job UUID", 64, required=True)
+            token = _bounded_string(payload.get("legacy_partial"), "Partial identity", 64, required=True)
+            await asyncio.to_thread(get_manager().recover_partial, job_uuid, token)
+            return web.json_response({"success": True})
+        except Exception as error:  # noqa: BLE001 - bounded validation errors
             return _error_response(error)
 
     @routes.post("/rvtools/models/download-manager/queue/start")
@@ -345,7 +400,7 @@ def initialize_endpoints() -> None:
             return denial
         try:
             payload = await read_json_object_request(request)
-            jobs = get_manager().start_jobs(_job_ids(payload))
+            jobs = await asyncio.to_thread(get_manager().start_jobs, _job_ids(payload))
             return web.json_response({"success": True, "jobs": jobs})
         except Exception as error:  # noqa: BLE001 - endpoint reports bounded validation errors
             return _error_response(error)
@@ -358,12 +413,12 @@ def initialize_endpoints() -> None:
         try:
             payload = await read_json_object_request(request)
             manager = get_manager()
-            removed = manager.remove_jobs(_job_ids(payload))
+            removed = await asyncio.to_thread(manager.remove_jobs, _job_ids(payload))
             return web.json_response(
                 {
                     "success": True,
                     "removed_job_ids": removed,
-                    "jobs": manager.snapshot()["jobs"],
+                    "jobs": (await asyncio.to_thread(manager.snapshot))["jobs"],
                 },
             )
         except Exception as error:  # noqa: BLE001 - endpoint reports bounded validation errors
@@ -377,7 +432,7 @@ def initialize_endpoints() -> None:
         try:
             payload = await read_json_object_request(request)
             job_uuid = _bounded_string(payload.get("job_uuid"), "Job UUID", 64, required=True)
-            return web.json_response({"success": True, "job": get_manager().retry(job_uuid)})
+            return web.json_response({"success": True, "job": await asyncio.to_thread(get_manager().retry, job_uuid)})
         except Exception as error:  # noqa: BLE001 - endpoint reports bounded validation errors
             return _error_response(error)
 
@@ -389,7 +444,7 @@ def initialize_endpoints() -> None:
         try:
             payload = await read_json_object_request(request)
             job_uuid = _bounded_string(payload.get("job_uuid"), "Job UUID", 64, required=True)
-            removed_bytes = get_manager().discard_partial(job_uuid)
+            removed_bytes = await asyncio.to_thread(get_manager().discard_partial, job_uuid)
             return web.json_response(
                 {"success": True, "removed_bytes": removed_bytes},
             )
@@ -403,10 +458,8 @@ def initialize_endpoints() -> None:
             return denial
         try:
             payload = await read_json_object_request(request)
-            job_ids = payload.get("job_ids", [])
-            if not isinstance(job_ids, list) or not all(isinstance(value, str) for value in job_ids):
-                raise TypeError("Job IDs must be a string array")
-            return web.json_response({"success": True, "bundle": get_manager().export_bundle(job_ids)})
+            bundle = await asyncio.to_thread(get_manager().export_bundle, _job_ids(payload))
+            return web.json_response({"success": True, "bundle": bundle})
         except Exception as error:  # noqa: BLE001 - endpoint reports bounded validation errors
             return _error_response(error)
 
@@ -416,18 +469,18 @@ def initialize_endpoints() -> None:
         if denial is not None:
             return denial
         try:
-            payload = await read_json_object_request(request)
+            payload = await read_json_object_request(request, max_bytes=MAX_BUNDLE_BYTES)
             bundle = payload.get("bundle")
             if not isinstance(bundle, dict) or bundle.get("schema_version") != 1:
                 raise ValueError("Unsupported download-bundle schema")
             items = bundle.get("items")
-            if not isinstance(items, list) or not 1 <= len(items) <= _MAX_QUEUE_BATCH:
+            if not isinstance(items, list) or not 1 <= len(items) <= MAX_QUEUE_BATCH:
                 raise ValueError("Download bundle must contain a bounded item list")
             manager = get_manager()
             if not all(isinstance(item, dict) for item in items):
                 raise TypeError("Download bundle contains a non-object item")
             pairs = [manager.bundle_item_pair(item) for item in items]
-            jobs = manager.enqueue_many(pairs)
+            jobs = await asyncio.to_thread(manager.enqueue_many, pairs)
             return web.json_response({"success": True, "jobs": jobs})
         except Exception as error:  # noqa: BLE001 - endpoint reports bounded validation errors
             return _error_response(error)

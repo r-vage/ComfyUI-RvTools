@@ -227,4 +227,4 @@ Stopping an outfit or character render before it finishes leaves your settings i
 
 Opening a previous revision runs no inference. Saving changes from it appends a revision and preserves the later work. If another editor saved first, reopen the latest run. Review the saved model information against the connected Smart Model Loader before generating again. The external loader and folder retain their own settings.
 
-[↑ Try three shots](#try-three-shots)　·　[Numbered controls](../panels/CharacterStudio.md)　·　[All walkthroughs](README.md)
+[↑ Try three shots](#try-three-shots)　·　[Numbered controls](../panels/CharacterStudio.md)　·　[All walkthroughs](README.md)　·　[Next · Video Timeline Studio →](VideoTimelineStudio.md)

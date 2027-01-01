@@ -1,0 +1,1027 @@
+/* Studio overrides stay inside the node and its expanded dialog. */
+.rv-creator.rv-video-studio {
+    & .ct-subs {
+        display: none;
+    }
+    & .ct-bar {
+        gap: 9px;
+    }
+    & > .ct-shell {
+        & :is(.ct-bar, .ct-toolbar) > .ct-grow,
+        & .vs-takes {
+            align-self: stretch;
+            cursor: grab;
+        }
+        & :is(.ct-body, footer.ct-line) {
+            cursor: grab;
+        }
+        & .ct-body :is(label, .rv-panel-field, .ct-hint, .ct-saved, .ct-source-name, .ct-count):not(button *) {
+            cursor: auto;
+        }
+        & .ct-body summary {
+            user-select: none;
+        }
+        &.rv-canvas-panning {
+            cursor: grabbing;
+        }
+    }
+    .vs-library {
+        width: 151px;
+        font-weight: 600;
+        flex-shrink: 0;
+    }
+    .vs-completed,
+    & .good {
+        color: var(--rv-success);
+        font-size: 12px;
+    }
+    .vs-find,
+    & .inline-link {
+        color: var(--rv-accent);
+    }
+    .vs-find::before {
+        content: '⌕';
+        font-size: 17px;
+        line-height: 12px;
+        vertical-align: -1px;
+        margin-right: 6px;
+    }
+    & .ct-body {
+        padding: 10px;
+    }
+    .task-list {
+        position: relative;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 7px;
+    }
+    .task-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+    }
+    .task-stack :is(.ct-card, .ct-section) {
+        padding: 10px;
+        gap: 7px;
+    }
+    .task-stack .ct-stack {
+        gap: 8px;
+    }
+    .task-stack .ct-line {
+        gap: 6px;
+    }
+    .task-stack .ct-saved {
+        user-select: text;
+        line-height: 1.6;
+    }
+    & :is(.status-link, .task-row) {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        text-align: left;
+        width: 100%;
+        padding: 7px 10px;
+    }
+    & .task-row {
+        background: var(--rv-row-bg);
+        border-color: var(--rv-divider);
+    }
+    & .task-row[aria-expanded='true'] {
+        color: var(--rv-accent);
+        background: var(--rv-control-primary);
+        border-color: var(--rv-control-strong);
+    }
+    & :is(.status-link, .task-row) :is(b, strong) {
+        font-weight: 620;
+        flex: none;
+    }
+    & :is(.status-link, .task-row) .ct-hint {
+        margin-left: auto;
+        font-weight: 400;
+        text-align: right;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    & :is(.status-link, .task-row) span:last-child {
+        font-size: 17px;
+        color: var(--rv-accent);
+        line-height: 1;
+    }
+    & .project-list {
+        gap: 1px;
+    }
+    & .project-list .ct-title {
+        margin: 0 0 5px 2px;
+    }
+    & .project-list .status-link {
+        padding: 7px 3px;
+        background: transparent;
+        border: 0;
+        border-bottom: 1px solid var(--rv-divider);
+        border-radius: 0;
+    }
+    & .project-list .status-link:last-child {
+        border-bottom: 0;
+    }
+    & .project-list .status-link:hover {
+        background: var(--rv-control-hover);
+        color: var(--rv-accent);
+    }
+    & .vs-base-seed {
+        container-type: inline-size;
+    }
+    & .rv-panel-seed > label {
+        display: flex;
+        gap: 7px;
+        white-space: nowrap;
+    }
+    & .rv-panel-seed input {
+        font: 13px/1.4 ui-monospace, monospace;
+    }
+    & .rv-panel-seed button {
+        flex: 0 0 31px;
+        width: 31px;
+        height: 32px;
+        padding: 0;
+        font-size: 15px;
+    }
+    & .rv-panel-seed .rv-panel-step {
+        flex-basis: 24px;
+        width: 24px;
+    }
+    & .rv-panel-seed button[aria-pressed=true]::before {
+        content: none;
+    }
+    @container (max-width: 420px) {
+        & .rv-panel-seed {
+            flex-wrap: wrap;
+        }
+        & .rv-panel-seed > label {
+            flex-basis: 100%;
+        }
+        & .rv-panel-seed button {
+            flex-grow: 1;
+        }
+    }
+    & .seed-line {
+        flex-wrap: nowrap;
+    }
+    & .seed-line label {
+        flex: 1;
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+    & .notice {
+        font-size: 12px;
+        color: var(--rv-warning);
+    }
+    & .ct-monitor {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+    }
+    .vs-monitor-bar,
+    .vs-view,
+    .vs-controls,
+    .vs-review,
+    .vs-takes {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+    }
+    .vs-monitor-bar {
+        min-height: 48px;
+        justify-content: space-between;
+    }
+    .vs-source {
+        width: 155px;
+    }
+    .vs-view {
+        gap: 4px;
+    }
+    .vs-view button,
+    .vs-review button {
+        padding: 5px 10px;
+        font-size: 12px;
+    }
+    .vs-view button {
+        border-color: transparent;
+        background: transparent;
+        color: var(--rv-muted);
+        font-weight: 600;
+    }
+    .vs-view button[aria-pressed='true'] {
+        color: var(--rv-accent);
+        border-color: var(--rv-control-strong);
+        background: var(--rv-control-primary);
+    }
+    .vs-view button:enabled:hover {
+        background: var(--rv-control-hover);
+    }
+    & .ct-screen {
+        container-type: size;
+        background: var(--rv-input-bg);
+    }
+    .vs-badge,
+    .vs-context {
+        position: absolute;
+        border: 1px solid;
+        padding: 5px 9px;
+        font-size: 12px;
+        border-radius: 6px;
+        white-space: pre;
+        pointer-events: none;
+    }
+    .vs-badge {
+        top: 11px;
+        left: 11px;
+    }
+    .vs-context {
+        bottom: 11px;
+        right: 11px;
+    }
+    .vs-progress {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        background: var(--rv-success);
+        height: 4px;
+    }
+    .vs-controls {
+        height: 46px;
+    }
+    .vs-tc {
+        white-space: pre;
+        font-size: 12px;
+    }
+    .vs-seek {
+        flex: 1;
+        margin: 0 6px;
+    }
+    .vs-previous,
+    .vs-next {
+        font-size: 18px;
+        padding: 0 10px;
+        height: 30px;
+    }
+    .vs-review {
+        padding-bottom: 10px;
+    }
+    .vs-takes {
+        flex: 1;
+        overflow: auto;
+        scrollbar-width: thin;
+    }
+    .vs-review .take {
+        padding: 4px;
+        display: flex;
+        gap: 7px;
+        text-align: left;
+        align-items: center;
+        flex: none;
+    }
+    .vs-review .take span {
+        display: flex;
+        flex-direction: column;
+        min-width: 55px;
+    }
+    .vs-review .take small {
+        font-weight: 500;
+        font-size: 11px;
+    }
+    .vs-part {
+        color: var(--rv-accent);
+    }
+    & button.pick {
+        background: color-mix(in srgb, var(--rv-success) 13%, var(--rv-row-bg));
+        border-color: color-mix(in srgb, var(--rv-success) 57%, transparent);
+        color: var(--rv-success);
+        font-weight: 640;
+    }
+    .vs-stop:enabled {
+        color: var(--rv-warning);
+    }
+    & .ct-scroll {
+        --clip: 34px;
+        --lane: 25px;
+        --label: 72px;
+        --ruler: 21px;
+        max-height: 24cqh;
+    }
+    & .ct-toolbar {
+        overflow: auto;
+    }
+    & .ct-toolbar > :is(button, select) {
+        flex-shrink: 0;
+    }
+    & .ct-toolbar .vs-build {
+        color: var(--rv-accent);
+    }
+    & .ct-lane-name {
+        display: flex;
+        align-items: center;
+        cursor: pointer;
+        font-weight: 610;
+    }
+    & .ct-lane-name:hover {
+        color: var(--rv-accent);
+    }
+    & .ct-edge {
+        width: 6px;
+        margin-left: -3px;
+    }
+    & .ct-edge::before {
+        width: 2px;
+        height: 45%;
+        box-shadow: none;
+        background: var(--rv-muted);
+        opacity: 0.65;
+    }
+    & .ct-edge:hover::before {
+        width: 4px;
+        opacity: 1;
+        background: var(--rv-warning);
+    }
+    & .ct-head {
+        background: var(--rv-warning);
+        z-index: 5;
+    }
+    & .ct-cell.ct-clip {
+        cursor: pointer;
+        line-height: 1.15;
+        text-align: center;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-indent: 0;
+        font-size: 11px;
+        gap: 3px;
+    }
+    & .ct-cell.ct-clip img {
+        max-height: 80%;
+    }
+    & .ct-cell.ct-clip small {
+        font-size: 10px;
+    }
+    & .ct-cell[data-part] {
+        background: var(--rv-control-bg);
+        cursor: pointer;
+        font-weight: 500;
+        white-space: pre;
+    }
+    & .ct-cell.used {
+        box-shadow:
+            inset 0 -2px var(--rv-success),
+            inset -2px 0 var(--rv-node-bg);
+    }
+    & .ct-cell.focus {
+        background: var(--rv-control-selected);
+        color: var(--rv-accent);
+    }
+    & .ct-cell:not(.used) .chosen {
+        color: var(--rv-warning);
+    }
+    & .ct-cell.used .chosen {
+        color: var(--rv-success);
+    }
+    & [data-part]:hover {
+        background: var(--rv-control-hover);
+    }
+    @container (max-width:114px) {
+        .part-name {
+            display: none;
+        }
+    }
+    @container (max-width:57px) {
+        .chosen {
+            display: none;
+        }
+    }
+    @container (max-width:24px) {
+        .ct-clip :is(strong, b) {
+            font-size: 9px;
+        }
+    }
+    @container (max-width:15px) {
+        .ct-clip :is(strong, b) {
+            visibility: hidden;
+        }
+    }
+    & .vs-map {
+        width: min(1190px, 94vw);
+        padding: 17px 20px;
+        gap: 15px;
+    }
+    & .vs-map > input {
+        padding: 9px;
+    }
+    .map-grid {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 11px;
+    }
+    .map-grid .map-title {
+        font-size: 14px;
+        letter-spacing: 0.1px;
+        color: var(--rv-accent);
+        white-space: pre;
+        margin: 8px 0 2px;
+    }
+    & .map-grid button {
+        text-align: left;
+        line-height: 1.3;
+        min-height: 62px;
+        padding: 9px;
+    }
+    .map-grid .ct-hint {
+        display: block;
+        font-weight: 400;
+        margin-top: 5px;
+        max-width: 100%;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    & .vs-pop {
+        width: min(640px, 94vw);
+    }
+    & .group-text {
+        min-height: min(350px, 49vh);
+        padding: 10px;
+        font:
+            13px/1.55 system-ui,
+            sans-serif;
+    }
+    @media (max-width: 1030px) {
+        .map-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 670px) {
+        .map-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+    @container creator (max-height:790px) {
+        & .ct-body {
+            padding: 7px;
+        }
+        & .ct-scroll {
+            --clip: 31px;
+            --lane: 22px;
+            --ruler: 21px;
+        }
+        .task-list,
+        .task-stack {
+            gap: 5px;
+        }
+        .task-stack :is(.ct-card, .ct-section) {
+            padding: 8px;
+        }
+        .vs-monitor-bar {
+            min-height: 39px;
+        }
+        .vs-controls {
+            height: 38px;
+        }
+        .vs-review {
+            padding-bottom: 6px;
+        }
+        & .project-list .status-link {
+            padding-block: 5px;
+        }
+    }
+    @container creator (max-width:1120px) {
+        .vs-view button,
+        .vs-review button,
+        & footer button {
+            padding: 6px;
+            font-size: 12px;
+        }
+        .vs-source {
+            width: 128px;
+        }
+        .vs-view {
+            gap: 1px;
+        }
+        & .ct-bar {
+            gap: 5px;
+        }
+        .vs-review .take span {
+            min-width: 47px;
+        }
+        & .ct-toolbar button {
+            padding-inline: 5px;
+        }
+        & .ct-card .ct-line button {
+            padding-inline: 7px;
+            font-size: 12px;
+        }
+    }
+    @container creator (max-width:960px) {
+        .vs-completed,
+        & .ct-meta {
+            display: none;
+        }
+        .vs-source {
+            width: 111px;
+            font-size: 11px;
+        }
+        .vs-monitor-bar,
+        & .ct-transport {
+            gap: 3px;
+        }
+        .vs-view button,
+        .vs-review button {
+            padding: 5px;
+            font-size: 11px;
+        }
+        & .ct-toolbar {
+            gap: 3px;
+        }
+        & .ct-bar .ct-brand {
+            font-size: 14px;
+        }
+        & .ct-card .ct-line {
+            gap: 4px;
+        }
+        & .ct-tabs button {
+            font-size: 12px;
+        }
+        & .task-row {
+            padding: 6px;
+        }
+        .vs-tc {
+            font-size: 11px;
+        }
+        .vs-review {
+            gap: 4px;
+        }
+    }
+    @container creator (max-width:835px) {
+        .vs-monitor-bar {
+            flex-wrap: wrap;
+            padding: 6px 0;
+            gap: 3px;
+        }
+        .vs-source {
+            width: 100%;
+        }
+        .vs-view {
+            width: 100%;
+            justify-content: space-between;
+        }
+        .vs-view button {
+            flex: 1;
+        }
+        .vs-guide {
+            display: none;
+        }
+        .vs-library {
+            width: 120px;
+        }
+        & footer {
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        & .ct-status {
+            order: 2;
+            flex: 1 0 100%;
+            height: 18px;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+            overflow: hidden;
+        }
+        .vs-output {
+            margin-left: auto;
+        }
+        .vs-controls {
+            gap: 3px;
+        }
+        .vs-pin {
+            font-size: 11px;
+        }
+        .vs-build {
+            flex: none;
+        }
+    }
+    @container creator (max-width:680px) {
+        & .ct-bar,
+        & .ct-toolbar {
+            flex-wrap: wrap;
+            overflow: visible;
+            height: auto;
+            padding-block: 6px;
+        }
+        & .ct-work {
+            grid-template-rows: 42% minmax(0, 1fr);
+        }
+        & .ct-monitor {
+            padding-inline: 6px;
+        }
+        & .ct-tabs button {
+            height: 34px;
+        }
+        & .ct-timeline {
+            padding-bottom: 6px;
+        }
+        & .ct-scroll {
+            --label: 51px;
+            --lane: 22px;
+            --ruler: 21px;
+            --clip: 32px;
+        }
+        & .ct-lane-name {
+            padding: 3px;
+        }
+        .vs-expand {
+            display: none;
+        }
+        .vs-library {
+            width: 115px;
+        }
+        & .ct-bar button {
+            padding-inline: 4px;
+        }
+        .vs-undo,
+        .vs-redo {
+            font-size: 0 !important;
+        }
+        .vs-undo::before,
+        .vs-redo::before {
+            font-size: 16px;
+        }
+        .vs-review .take {
+            padding: 3px;
+        }
+        .vs-controls button {
+            padding: 4px 5px;
+            width: auto;
+        }
+        & .ct-toolbar select {
+            width: 97px;
+        }
+        & .ct-toolbar button,
+        & footer button {
+            font-size: 11px;
+            padding: 4px 6px;
+        }
+        & .ct-toolbar .ct-grow {
+            display: none;
+        }
+        & .ct-clock {
+            font-size: 10px;
+        }
+        & .ct-rail {
+            border-top: 1px solid var(--rv-divider);
+        }
+    }
+
+    & .ct-subs.pinned {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 4px;
+        padding: 8px 10px;
+        background: var(--rv-node-bg);
+    }
+    & .ct-subs.pinned button {
+        grid-column: span 2;
+        display: block;
+        padding: 5px 1px;
+        text-align: center;
+        border-radius: 6px;
+        line-height: 1.28;
+        white-space: normal;
+        color: var(--rv-label);
+        background: var(--rv-row-bg);
+        border-color: var(--rv-divider);
+    }
+    & .ct-subs.pinned button:is(:hover, [aria-pressed='true']) {
+        color: var(--rv-accent);
+        background: var(--rv-control-primary);
+        border-color: var(--rv-control-strong);
+    }
+    & .ct-subs.pinned[data-group='Sources'] button:nth-last-child(-n + 2),
+    & .ct-subs.pinned:is([data-group='Prompts'], [data-group='Render']) button {
+        grid-column: span 3;
+    }
+    & .ct-subs.pinned + .ct-body {
+        padding-top: 8px;
+    }
+    & .ct-body[data-page='Prompts.Editor'] {
+        container: shot/size;
+    }
+    & .ct-body[data-page='Prompts.Editor'] .ct-card .ct-line {
+        flex-wrap: wrap;
+    }
+    & .ct-body[data-page='Prompts.Editor'] .ct-editor .vs-shot-nav {
+        flex: 1 0 auto;
+        flex-wrap: nowrap;
+    }
+    & .vs-shot-nav strong {
+        text-align: center;
+        white-space: nowrap;
+    }
+    & .ct-editor .vs-shot-nav button {
+        min-width: 32px;
+        padding: 3px 6px;
+        font-size: 17px;
+        line-height: 1.15;
+    }
+    & .ct-dialog .warn {
+        color: var(--rv-warning);
+    }
+    @container creator (min-width:961px) {
+        & .ct-subs.pinned button {
+            padding-block: 6px;
+        }
+    }
+    @container creator (max-width:1130px) {
+        & .ct-subs.pinned {
+            padding: 5px;
+            gap: 3px;
+        }
+        & .ct-subs.pinned button {
+            font-size: 11.5px;
+        }
+    }
+    @container creator (max-height:730px) {
+        & .ct-subs.pinned button {
+            padding-block: 4px;
+        }
+    }
+
+    & .project-list .status-link {
+        padding-block: 6px;
+    }
+    & .map-grid.filtered {
+        grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));
+    }
+    & .located {
+        outline: 2px solid var(--rv-accent);
+        outline-offset: 1px;
+    }
+    & .ct-cell[data-part] .chosen {
+        font-size: 11px;
+    }
+    & .ct-cell[data-part].check .chosen {
+        color: var(--rv-warning);
+    }
+    & .ct-subs.pinned button {
+        font-weight: 600;
+    }
+    & .ct-lane[data-track='refs'] .ct-lane-name,
+    & .ct-lane[data-track='transitions'] .ct-lane-name {
+        font-size: 10px;
+        padding-inline: 3px;
+    }
+    @container creator (max-height:740px) {
+        & .project-list .status-link {
+            padding-block: 4px;
+        }
+    }
+    @container creator (max-width:680px) {
+        & .ct-lane[data-track='refs'] .ct-lane-name,
+        & .ct-lane[data-track='transitions'] .ct-lane-name {
+            font-size: 9px;
+            padding-inline: 1px;
+        }
+    }
+
+    & .ct-brand {
+        flex-shrink: 0;
+    }
+    @container creator (max-width:1080px) {
+        & .ct-brand {
+            font-size: 15px;
+        }
+        & .ct-meta {
+            font-size: 11px;
+            border: 0;
+            padding-left: 1px;
+        }
+        & .ct-bar button {
+            padding-inline: 7px;
+        }
+    }
+    @container creator (max-width:760px) {
+        & .ct-brand {
+            font-size: 13px;
+        }
+    }
+    @container creator (max-width:710px) {
+        & .ct-brand {
+            display: none;
+        }
+    }
+    @container creator (max-height:765px) {
+        & .project-list .status-link {
+            padding-block: 3px;
+        }
+        & .project-list .ct-title {
+            margin: 0;
+        }
+        & .task-list .ct-card {
+            font-size: 12px;
+        }
+    }
+
+    @container creator (max-height:765px) {
+        & .ct-body[data-page='Project.Home'] .task-stack > .ct-card:first-child > .ct-title {
+            display: none;
+        }
+        & .ct-body[data-page='Project.Home'] .task-stack > .ct-card {
+            padding: 7px 8px;
+        }
+    }
+
+    & .ct-body[data-page='Sources.Media'] {
+        container-type: size;
+    }
+    & .ct-source[data-drop-hint] {
+        --vs-drop-color: var(--rv-accent);
+        position: relative;
+        outline: 2px solid var(--vs-drop-color);
+        outline-offset: -2px;
+        background: color-mix(in srgb, var(--vs-drop-color) 18%, var(--rv-row-bg));
+        &.vs-drop-error {
+            --vs-drop-color: var(--rv-warning);
+        }
+        &::after {
+            content: attr(data-drop-hint);
+            pointer-events: none;
+            position: absolute;
+            z-index: 2;
+            top: min(var(--vs-drop-top, 0%), 100% - 35px);
+            right: 0;
+            padding: 7px 12px;
+            border: 1px solid currentColor;
+            border-radius: 6px;
+            background: var(--rv-input-bg);
+            color: var(--vs-drop-color);
+            font-weight: 600;
+        }
+        &.vs-hint-left::after {
+            right: auto;
+            left: 0;
+        }
+    }
+    & .ct-source:has(> .ct-slots:is([data-kind='image'], [data-kind='video'])) {
+        --ct-size: clamp(44px, 25cqh - 34px, 69px);
+    }
+    & .ct-slots:is([data-kind='image'], [data-kind='video']) {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(80px, 30%), 1fr));
+        overflow: visible;
+    }
+    & .ct-slots:is([data-kind='image'], [data-kind='video']) .ct-tile {
+        width: 100%;
+    }
+    & .ct-slots[data-kind='image'] {
+        grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr));
+    }
+    & .vs-image-pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 3px;
+        padding: 3px;
+        border: 1px solid var(--rv-control-border);
+        border-radius: 8px;
+        & button.ct-drop { font-size: 12px; }
+        & .vs-last { position: relative; }
+        & .vs-last::after {
+            content: 'Last';
+            position: absolute;
+            pointer-events: none;
+            bottom: 3px;
+            right: 3px;
+            padding: 1px 4px;
+            background: var(--rv-input-bg);
+            border-radius: 4px;
+            font-size: 10px;
+        }
+    }
+    & .ct-source.vs-prepared {
+        align-items: center;
+        & .ct-stack {
+            min-width: 0;
+            gap: 5px;
+        }
+        & .ct-source-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    }
+    & .vs-monitor-bar {
+        height: auto;
+        flex: none;
+    }
+    & .ct-screen.compare video {
+        width: 50%;
+        right: auto;
+    }
+    & .ct-screen.compare video:last-of-type {
+        left: 50%;
+    }
+    & .ct-screen > img.vs-live {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        background: var(--rv-input-bg);
+    }
+    & .ct-screen [hidden],
+    & .ct-monitor [hidden] {
+        display: none;
+    }
+    & .vs-layout {
+        width: 158px;
+    }
+    & .ct-body .vs-library {
+        width: 100%;
+    }
+    & .ct-bar .vs-library {
+        width: 174px;
+    }
+    & .ct-screen.compare .vs-context {
+        bottom: 50px;
+    }
+    & .ct-bar .vs-layout,
+    & .ct-bar .vs-library {
+        padding-inline: 6px;
+    }
+    & .ct-card .ct-line:has(button:nth-child(4)) {
+        flex-wrap: wrap;
+    }
+    & .vs-takes button[aria-pressed='true'] {
+        border-color: var(--rv-accent);
+        background: var(--rv-control-primary);
+    }
+    & .vs-takes button.good small {
+        color: var(--rv-success);
+    }
+    & .vs-takes button small {
+        color: var(--rv-muted);
+    }
+    & .ct-screen .vs-badge,
+    & .ct-screen .vs-context {
+        background: color-mix(in srgb, var(--rv-node-bg) 85%, transparent);
+        color: var(--rv-text);
+        border-color: var(--rv-divider);
+    }
+    & .vs-takes video {
+        width: 56px;
+        height: 35px;
+        object-fit: contain;
+        pointer-events: none;
+    }
+    & .ct-card .ct-line:has(.vs-seed) {
+        flex-wrap: wrap;
+    }
+    & .ct-dialog .group-text {
+        resize: vertical;
+        max-height: 70vh;
+    }
+    & .ct-dialog .ct-saved {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        user-select: text;
+    }
+    & .vs-monitor-bar select {
+        width: min(155px, 32%);
+    }
+    & .ct-cell[data-part] {
+        container-type: inline-size;
+    }
+    & .ct-transport .vs-seek {
+        width: 0;
+    }
+    & .ct-monitor .vs-review {
+        min-height: 42px;
+    }
+    & .vs-view {
+        overflow-x: auto;
+        scrollbar-width: thin;
+    }
+    @container creator (max-width:1110px) {
+        & .ct-bar .vs-layout {
+            width: 88px;
+        }
+        & .ct-meta {
+            display: none;
+        }
+        & .vs-takes video {
+            display: none;
+        }
+    }
+    @container creator (max-width:860px) {
+        & .ct-bar {
+            flex-wrap: wrap;
+        }
+        & .vs-monitor-bar select {
+            width: 100%;
+        }
+    }
+}

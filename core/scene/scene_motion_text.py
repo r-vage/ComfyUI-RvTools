@@ -36,9 +36,16 @@ _WORN_CLAUSE = re.compile(
     r",?(?P<conjunction>\s+and\s+)?",
     re.IGNORECASE,
 )
+_BACKGROUND_TONE = rf"(?:plain|neutral|simple|solid|dark|bright|uniform|flat|blank|pure|featureless|blurred|{_COLORS})"
 _STATIC_BACKGROUND = re.compile(
-    r"(?:,\s*)?\b(?:against|in front of|with)\s+(?:(?:a|an|the)\s+)?"
-    rf"(?:(?:plain|neutral|simple|solid|dark|bright|{_COLORS})\s+)*(?:background|backdrop)\b",
+    r"(?:,\s*)?\b(?:against|in front of|with|on)\s+(?:(?:a|an|the)\s+)?"
+    rf"(?:{_BACKGROUND_TONE}\s+){{0,5}}(?:background|backdrop)\b",
+    re.IGNORECASE,
+)
+_BACKGROUND_SENTENCE = re.compile(
+    r"(?:^|(?<=[.!?;]))\s*(?:the\s+)?(?:background|backdrop)\s+(?:is|remains|appears|stays)\s+"
+    rf"(?:(?:completely|entirely|uniformly|mostly)\s+)?{_BACKGROUND_TONE}(?:\s+{_BACKGROUND_TONE}){{0,4}}"
+    r"(?:[.!?;](?=\s|$)|\s*$)",
     re.IGNORECASE,
 )
 _PIERCING_DETAIL = re.compile(
@@ -118,6 +125,14 @@ def _remove_worn_clause(match):
     if conjunction and not re.search(r"\b(?:the subject|they)\s*$", match.string[: match.start()], re.IGNORECASE):
         return conjunction
     return " "
+
+
+def without_backdrop(text):
+    """Drop simple background descriptions without stripping target colors or gestures."""
+    if not (_STATIC_BACKGROUND.search(text) or _BACKGROUND_SENTENCE.search(text)):
+        return text
+    cleaned = smart_phrase_removal(text, [_BACKGROUND_SENTENCE, _STATIC_BACKGROUND], "motion background")
+    return cleaned if re.search(r"\w", cleaned) else ""
 
 
 def motion_only_text(text, appearances=()):
@@ -238,7 +253,7 @@ _TRANSFER_CUE = re.compile(
 )
 _TARGET_CUE = re.compile(
     rf"{_TRANSFER_CUE.pattern}|\b(?:{_PERSON}|{_OUTFIT_OR_HAIR}|wear(?:s|ing)?|dressed|clad|"
-    r"(?:eye)?lashes|makeup|freckles|tattoos?|jewell?ery)\b",
+    r"(?:eye)?lashes|makeup|freckles|tattoos?|jewell?ery|masks?|hoods?)\b",
     re.IGNORECASE,
 )
 _BODY_ACTION = re.compile(
@@ -250,6 +265,11 @@ _BODY_ACTION = re.compile(
 
 def has_source_detail(text):
     return bool(_EXCLUDED.search(text))
+
+
+def unconfirmed_piercing(text, appearance):
+    """Keep a filmed subject's piercing out of an unrelated target portrait."""
+    return bool(_PIERCING_DETAIL.search(text) and not _PIERCING_DETAIL.search(appearance))
 
 
 def _transfer_clause(clause, excluded, cue):
@@ -271,7 +291,7 @@ def _transfer_clause(clause, excluded, cue):
             start = None
             # An inseparable action (such as a hand holding an ambiguously
             # described object) is more useful to the editor than a missing gesture.
-            if _BODY_ACTION.search(part):
+            if excluded is not _EYE_ACTION and _BODY_ACTION.search(part):
                 retained.append(part)
         elif start is not None or cue.search(part):
             # Colour, texture or an implied oral action cannot restart a subject
@@ -359,6 +379,63 @@ _VIEW = re.compile(
     r"(?:off[- ]cent(?:er|re)|cent(?:ered|red))(?: composition| framing)?|static camera|locked[- ]off camera)\b",
     re.IGNORECASE,
 )
+_CROP = re.compile(
+    r"\b(?:half|third|quarters?|edge|cuts? (?:off|through|across)|cropped|fills? the frame|"
+    r"screen[- ](?:left|right)|(?:chest|waist|knees?|shoulders?|bust)[- ]up|head and shoulders)\b",
+    re.IGNORECASE,
+)
+_EMPTY_EYES = re.compile(
+    r"\b(?:eyeless|(?:empty|hollow)(?:,? (?:dark|black|empty|hollow))? eye sockets?|no visible eyes|"
+    r"mask\b[^.!?]{0,80}\b(?:hollow|empty) eyes)\b", re.I
+)
+_EYE_ACTION = re.compile(
+    r"\b(?:blinks?|blinking|winks?|winking|gaze\w*|glanc\w*|squint\w*|eye contact|eyelids?|"
+    r"eyes? (?:(?:are|is|remain|stay|held) )?(?:open|closed|fixed|visible|move\w*|shift\w*|look\w*))\b", re.I
+)
+
+
+def framed_motion(text, framing, traits="", *, recover=False):
+    """Keep a concrete opening crop on fresh motion drafts, including a recovered target."""
+    if traits and text.startswith(traits):
+        text = text[len(traits):].strip()
+        recover = True
+    opening = " ".join(framing.split()).rstrip(" .")
+    first, *rest = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)
+    # Compare before filtering. The same sentence can contain a filmed
+    # subject's hair or clothing in both fields.
+    if first.rstrip(".").casefold() == opening.casefold():
+        text = " ".join(rest)
+    elif _FRAMING.search(first) and (_CROP.search(first) or not _CROP.search(opening)):
+        if traits and not recover:
+            # The model integrated target traits into its own opening.
+            opening = ""
+        else:
+            opening, text = first.rstrip("."), " ".join(rest)
+    elif _FRAMING.fullmatch(opening) and not recover:
+        opening = ""
+    elif not (_FRAMING.search(opening) or _CROP.search(opening) or _VIEW.search(opening)):
+        opening = ""
+    elif _FRAMING.fullmatch(first.rstrip(".")):
+        text = " ".join(rest)
+    if has_source_detail(opening):
+        opening = transferred_scene_text(opening).rstrip(" .")
+
+    parts = [opening + "."] if opening else []
+    if recover or (traits and text.startswith(traits)):
+        # A verbatim portrait can bring out-of-frame details into the shot.
+        # Prefer the identifying sentence over the full inventory.
+        if not recover:
+            text = text[len(traits):].strip()
+        sentences = re.split(r"(?<=[.!?])\s+", traits.strip())
+        identity = next((s for s in sentences if _EMPTY_EYES.search(s)), sentences[0])
+        parts.append(identity if identity.endswith((".", "!", "?")) else identity + ".")
+    if traits and _EMPTY_EYES.search(traits):
+        text = _filter_details(text, _EYE_ACTION, _TARGET_CUE)
+    if text:
+        parts.append(text)
+    return " ".join(parts)
+
+
 _CAMERA_CHANGE = re.compile(
     r"\b(?:zoom(?:s|ing|ed)?|dolly|dollies|dollied|panning|tracking shot|push[- ]in|pull[- ]back)\b|"
     r"\b(?:camera|framing|frame|shot)\s+(?:(?:\w+ly|then|also|is|begins? to|continues? to)\s+){0,3}"
@@ -595,7 +672,7 @@ _POSE_HOLD = re.compile(
 def visible_motion(text, *, keep_appearance=False, lip_sync=False):
     """Keep affirmative motion cues and any explicitly supplied target appearance."""
     result = []
-    for sentence in re.split(r"(?<=[.!?;])\s+", text.strip()):
+    for sentence in re.split(r"(?<=[.!?;])\s+", without_backdrop(text).strip()):
         if not _ABSENCE.search(sentence):
             result.append(sentence)
             continue

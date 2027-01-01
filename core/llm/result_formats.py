@@ -25,6 +25,9 @@ def compatible(operation, images="optional"):
 
 
 def resolve(task, choice, *, visual=None, multiple=False):
+    if task.raw_output:
+        # A saved node may still request the structured format of this task.
+        return "Text"
     if choice == DEFAULT:
         choice = task.definition.get("result_format", DEFAULT)
     if choice not in compatible(task.handler, task.definition["input"]["images"]):

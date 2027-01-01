@@ -4,7 +4,7 @@ from comfy_api.latest import io
 from ...core import CATEGORY
 from ...core.ui.operation_panel import OperationPanel
 from ...core.ui.panel_pipe import PanelInputs, PanelOutputs, PipePanel
-from ...core.video.wan_motion_context import motion_context
+from ...core.video.wan_motion_context import condition_speech, motion_context
 
 
 class VideoWanLipSyncConditioning(PipePanel, OperationPanel, io.ComfyNode):
@@ -44,15 +44,13 @@ class VideoWanLipSyncConditioning(PipePanel, OperationPanel, io.ComfyNode):
 
     @classmethod
     def execute_operation(cls, previous_frames, audio_start, motion_frame_count, **inputs):
-        from comfy_extras.nodes_wan import WanInfiniteTalkToVideo
-
         mode = {"mode": "single_speaker"}
         if inputs.get("audio_encoder_output_2") is not None:
             mode = {"mode": "two_speakers", **{key: inputs.pop(key, None) for key in ("audio_encoder_output_2", "mask_1", "mask_2")}}
         if previous_frames is None and audio_start != 0:
             raise ValueError("An InfiniteTalk opening must start at audio frame zero.")
         context = None if previous_frames is None else motion_context(previous_frames, motion_frame_count, audio_start)
-        return WanInfiniteTalkToVideo.execute(
+        return condition_speech(
             mode=mode, previous_frames=context, motion_frame_count=motion_frame_count, **inputs,
         )
 

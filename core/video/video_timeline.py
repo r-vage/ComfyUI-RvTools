@@ -21,6 +21,7 @@ from .minimax_h3_prompts import (
     apply_native_sound,
     generation_prompt,
     native_sound_direction,
+    no_generated_sound,
     reference_motion_prompt,
     timed_shot_prompt,
 )
@@ -57,13 +58,17 @@ from .video_source_guidance import (
     RATE_CUTS,
     SCAIL,
     balanced_part_count,
+    continuation_frames,
     guide_settings,
     guided_capacity,
     guided_parts,
     is_guided,
+    resets_source_motion,
 )
+from . import ltx_timeline as ltx
+from . import studio_clips, wan_native as wan
 from .video_timing import check_media_interrupt
-from .wan_timeline import WAN_KIND, build_extension_tasks, wan_motion_frames, wan_parts
+from .wan_timeline import WAN_KIND, build_extension_tasks, part_overlap, wan_motion_frames, wan_parts
 
 TIMELINE_TYPE = "RVTOOLS_VIDEO_TIMELINE"
 MODELS = ("Native H3", "H3 lip-sync", "WAN InfiniteTalk")
@@ -71,7 +76,8 @@ NATIVE_SOURCE_AUDIO = "Native H3 with source audio"
 NATIVE_MODES = (MODELS[0], NATIVE_SOURCE_AUDIO)
 TIMELINE_MODELS = (*NATIVE_MODES, *MODELS[1:], *GUIDED_MODELS)
 MODEL_BRANCH = {**dict.fromkeys(NATIVE_MODES, "native"), MODELS[1]: "segmented", MODELS[2]: "wan",
-                **dict.fromkeys(GUIDED_MODELS, "guided")}
+                **dict.fromkeys(GUIDED_MODELS, "guided"), ltx.FAMILY: "ltx",
+                **dict.fromkeys(wan.FPS, "wan_native")}
 FRAME_PLAN_MODELS = {PLAN_KIND: MODELS[1], WAN_KIND: MODELS[2]}
 GUIDES = ("First frame", "First and last", "Active reference")
 SHOT_MODES = ("Separate at cuts", "Group timed shots")
@@ -83,6 +89,8 @@ MAX_GROUP_SECONDS = 15.0
 
 
 def timeline_fps(model):
+    if model in studio_clips.FPS:
+        return studio_clips.FPS[model]
     return GUIDED_FPS.get(model, 25 if model == MODELS[2] else int(H3_FPS))
 
 
@@ -214,12 +222,16 @@ class VideoTimeline:
         if any(not isinstance(text, str) for text in directions):
             raise ValueError("Each planned shot description must be text.")
         family = model_path(self.plan)
+        if family in studio_clips.FPS:
+            return studio_clips.prompts(self, directions, sound_description)
         supplied_audio = family == MODELS[1]
         global_prompt = self.global_prompt
         audio = {}
         h3_visual = family in (*NATIVE_MODES, H3_VIDEO)
         if h3_visual:
             global_prompt, audio = native_sound_direction(global_prompt, sound_description)
+        elif supplied_audio and no_generated_sound(sound_description):
+            _, audio = native_sound_direction("", sound_description)
         user_direction = bool(global_prompt.strip())
         footage = family == H3_VIDEO and self.plan["settings"]["guide"] in H3_REFERENCES
         audio_reference = family == H3_VIDEO and self.plan["settings"].get("audio_mode") == GUIDE_AUDIO
@@ -274,7 +286,7 @@ class VideoTimeline:
         if isinstance(self.plan, H3ClipPlan):
             plan = replace(self.plan, clips=tuple(replace(c, prompt=prompts[c.part]) for c in self.plan.clips),
                            source_metadata={**self.plan.source_metadata, "reviewed_prompts": prompts})
-        elif is_guided(self.plan):
+        elif is_guided(self.plan) or studio_clips.is_studio_clip(self.plan):
             plan = {**self.plan, "clips": [{**c, "prompt": prompts[c["part"]]} for c in self.plan["clips"]],
                     "reviewed_prompts": prompts}
         else:
@@ -283,8 +295,10 @@ class VideoTimeline:
 
 
 def model_path(plan):
-    if isinstance(plan, str) and plan in TIMELINE_MODELS:
+    if isinstance(plan, str) and plan in MODEL_BRANCH:
         return plan
+    if studio_clips.is_studio_clip(plan):
+        return plan["family"]
     if isinstance(plan, H3ClipPlan):
         return NATIVE_SOURCE_AUDIO if (plan.source_metadata or {}).get("native_source_audio") else MODELS[0]
     if is_guided(plan) and plan.get("family") in GUIDED_MODELS:
@@ -672,15 +686,15 @@ def _h3_layout(model, scenes, guide, sound, cap, max_visible_frames, opening, la
 
 
 def _h3_scene_layout(shots, transitions, protected, group_limit, has_reference_video, closing_index,
-                     model, guide, sound, capacity, opening, later, guidance, skip_tail):
+                     model, guide, sound, capacity, opening, later, guidance, skip_tail, closing_slot=None):
     boundaries = resolve_transitions(shots, transitions, h3=True, protect_source_edits=protected,
                                      has_reference_video=has_reference_video)
     continuous_splits = bool(transitions and transitions["rules"].get(0, ("Cut",))[0] != "Cut" and not protected)
     motion = motion_regions(shots, boundaries, guidance, continuous_splits,
                             paired_endpoints=model == MODELS[1] or closing_index is not None)
-    groups, scenes, closing_slot = (), shots, None
+    groups, scenes = (), shots
     if group_limit is not None:
-        if closing_index is not None:
+        if closing_index is not None and closing_slot is None:
             closing_slot = shots[closing_index].image if closing_index < len(shots) else closing_index
         groups = _group_shots(shots, model, guidance, capacity, group_limit, opening, later, closing_slot,
                               has_reference_video, boundaries, motion)
@@ -699,7 +713,8 @@ def _h3_scene_layout(shots, transitions, protected, group_limit, has_reference_v
 
 
 def _guided_timeline(model, settings, scenes, sources, frames, video, soundtrack, conditioning_audio, global_prompt, image_assignment,
-                     duration_source, transitions, shot_mode, max_group_seconds, limits, render_capacity, warmups, cut_label):
+                     duration_source, transitions, shot_mode, max_group_seconds, limits, render_capacity, warmups, cut_label,
+                     editable=None):
     fps = GUIDED_FPS[model]
     total = scenes[-1].end
     audio_mode = settings["audio_mode"]
@@ -708,7 +723,15 @@ def _guided_timeline(model, settings, scenes, sources, frames, video, soundtrack
     shots = _assign_images(scenes, frames, image_assignment, total)
     resets = {row["start"] for row in sources}
     equal_parts = cut_label in (EQUAL_CLIP_CUTS, EQUAL_OVERALL_CUTS)
-    if equal_parts:
+    if editable and settings.get("source_warmup"):
+        # A prompt boundary can start a fresh generation without cutting the footage.
+        # Respect manual/detected cuts, per-shot resets and changes of target.
+        rows = editable[0]["shots"]
+        resets.update(sources[0].get("clip_starts", ()))
+        for i, (left, right) in enumerate(pairwise(shots)):
+            if resets_source_motion(rows[i], rows[i + 1], reference_changed=left.image != right.image):
+                resets.add(right.start)
+    elif equal_parts:
         resets.update(right.start for left, right in pairwise(shots) if left.image != right.image)
     else:
         resets.update(shot.start for shot in shots)
@@ -723,7 +746,8 @@ def _guided_timeline(model, settings, scenes, sources, frames, video, soundtrack
             groups = _group_shots(shots, MODELS[0], GUIDES[2], render_capacity, max(limits), *warmups,
                                   None, True, boundaries, {})
         scenes = tuple(replace(group.shots[0], end=group.shots[-1].end) for group in groups)
-    parts = guided_parts(model, scenes, limits, warmups, sorted(resets))
+    parts = guided_parts(model, scenes, limits, warmups, sorted(resets),
+                         source_warmup=settings.get("source_warmup", True))
     metadata = {"sources": sources, "scene_sources": [s.source for s in scenes], "scene_images": [s.image for s in scenes],
                 "image_assignment": image_assignment, "duration_source": duration_source, "guidance": settings["guide"],
                 "scene_boundaries": [s.start for s in shots[1:]], "scene_transitions": list(boundaries.values())}
@@ -737,6 +761,14 @@ def _guided_timeline(model, settings, scenes, sources, frames, video, soundtrack
         report += f"\nPrepared guide · {settings['prepared_guide']}"
     if any(warmups):
         report += f"\nHidden warmup · {warmups[0]} opening frames · {warmups[1]} frames per later render"
+    if model == H3_VIDEO and "source_warmup" in settings:
+        for i, part in enumerate(parts, 1):
+            crop = part.get("crop_start", 0)
+            padding = part["render"] - crop - part["keep"]
+            report += (f"\nPart {i} · {part['render']} frames = {crop} warmup + {part['keep']} visible"
+                       f" + {padding} end padding")
+            if history := continuation_frames(part):
+                report += f" · Warmup uses {part['source_preroll']} source frames and {history} from the previous render"
     if image_report := scene_image_report(metadata):
         report += "\n" + image_report
     plan = {"kind": GUIDED_KIND, "version": 1, "family": model, "fps": fps, "total_frames": total,
@@ -751,7 +783,8 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
                   opening_warmup=0., warmup=0., skip_tail_frames=0, image_assignment=PER_SOURCE,
                   shot_mode=SHOT_MODES[0], transitions=None, max_group_seconds=MAX_GROUP_SECONDS,
                   automatic_shot_timing=AUTO_SHOT_TIMINGS[0], quiet_search_seconds=DEFAULT_GAP_SEARCH_SECONDS,
-                  activity_audio=None, source_guidance=None, writer_mode=WRITER_MODES[0], editable=None):
+                  activity_audio=None, source_guidance=None, writer_mode=WRITER_MODES[0], editable=None,
+                  wan_overlap_in_warmup=False, final_reference=None, bridge_references=None):
     if model not in TIMELINE_MODELS or guidance not in GUIDES:
         raise ValueError("Unknown video model or guidance mode.")
     if image_assignment not in IMAGE_ASSIGNMENTS:
@@ -818,7 +851,7 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
     if editable is not None:
         from .creator_planner import creator_clock
 
-        scenes, sources = creator_clock(editable, fps, reference_video)
+        scenes, sources = creator_clock(editable, fps, reference_video, guidance=source_guidance)
         source_edits = False
         if model in MODELS[1:3] and any(s.image is None for s in scenes):
             raise ValueError("Assign a reference to every lip-sync shot.")
@@ -830,7 +863,7 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
         visual_source = prepared_video if prepared_video is not None else reference_video
         return _guided_timeline(model, source_guidance, scenes, sources, frames, visual_source, soundtrack, conditioning_audio,
                                 global_prompt, image_assignment, duration_source, transitions, shot_mode,
-                                max_group_seconds, limits, render_capacity, warmups, cut_label)
+                                max_group_seconds, limits, render_capacity, warmups, cut_label, editable)
     scene_count = len(scenes)
     total = scenes[-1].end
     guide = _fit_guide(conditioning_audio, total, fps) if model != MODELS[0] else None
@@ -863,7 +896,10 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
     if frames and model != MODELS[2] and guidance == GUIDES[1] and image_assignment != PER_SOURCE:
         # A bridge uses the following scene's reference. Give the final shot its own destination.
         if editable is not None:
-            closing_image_index = len(scenes) - 1
+            # Segmented plans address the scene-ordered image list. A different
+            # closing slot goes after the starts, even for reordered references.
+            extra = final_reference is not None and final_reference != scenes[-1].image
+            closing_image_index = len(scenes) if extra else len(scenes) - 1
         elif image_assignment == CYCLE:
             closing_image_index = len(scenes) % len(frames)
         elif image_assignment == IN_ORDER:
@@ -878,7 +914,12 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
             raise ValueError("WAN requires 4k+1 context frames and 1–33 overlap frames below context length.")
         cuts = [s.start for s in scenes[1:]]
         base = min(wan_context, scenes[0].end)
-        tasks = build_extension_tasks(base, total, cuts, wan_context, wan_overlap, later)
+        shots = scenes = _assign_images(scenes, frames, image_assignment, total)
+        boundaries = resolve_transitions(shots, transitions, h3=False, protect_source_edits=False,
+                                         has_reference_video=reference_video is not None, wan=wan_overlap_in_warmup)
+        continuations = {frame for frame, row in boundaries.items() if row["continue"]}
+        tasks = build_extension_tasks(base, total, cuts, wan_context, wan_overlap, later,
+                                      continuations=continuations if wan_overlap_in_warmup else None)
         if tasks and not tasks[-1]["starts_transition"] and tasks[-1]["keep_frames"] <= skip_tail_frames:
             total = tasks.pop()["start_frame"]
         plan = {
@@ -888,10 +929,12 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
             "total_frames": total, "transition_frames": cuts, "base_keep_frames": base,
             "tasks": tasks,
         }
+        if wan_overlap_in_warmup:
+            plan["overlap_in_warmup"] = True
+            for task in tasks:
+                if task["start_frame"] in continuations:
+                    boundaries[task["start_frame"]]["motion_frames"] = task["history_frames"]
         part_count = len(wan_parts(plan))
-        shots = scenes = _assign_images(scenes, frames, image_assignment, total)
-        boundaries = resolve_transitions(shots, transitions, h3=False, protect_source_edits=False,
-                                         has_reference_video=reference_video is not None)
     else:
         if not is_h3_frame_count(h3_capacity) or not 0 <= max(opening, later) < h3_capacity or min(opening, later) < 0:
             raise ValueError("Use an H3 render capacity from 124 to 362 on the 17k+5 grid with room for visible frames.")
@@ -901,7 +944,8 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
         seen = set()
         while True:
             layout = _h3_scene_layout(shots, transitions, protected, group_limit, reference_video is not None,
-                                      closing_image_index, model, guide, sound, h3_capacity, opening, later, guidance, skip_tail_frames)
+                                      closing_image_index, model, guide, sound, h3_capacity, opening, later, guidance,
+                                      skip_tail_frames, final_reference)
             plan, total, render_scenes, shot_groups, boundaries, resolved_closing, closing_slot = layout
             if (total == full_duration and not seen) or not skip_tail_frames or image_assignment != EQUAL_TIME or len(frames) < 2:
                 break
@@ -921,12 +965,14 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
     metadata = {"sources": sources, "scene_sources": [s.source for s in scenes], "scene_images": starts,
                 "image_assignment": image_assignment, "guidance": guidance, "duration_source": duration_source}
     if transitions and (protected or model == MODELS[2]) and any(
-        shot != "Cut" or weight for shot, weight, _, _ in transitions["rules"].values()
+        (shot != "Cut" and not wan_overlap_in_warmup) or weight for shot, weight, _, _ in transitions["rules"].values()
     ):
         metadata["transition_note"] = ("H3 lip-sync follows the reference video's cuts and uses each incoming prompt at full strength."
                                        if protected else "WAN InfiniteTalk uses its own motion and prompt conditioning.")
     if boundaries:
         metadata["scene_transitions"] = [row for frame, row in boundaries.items() if frame < total]
+    if boundaries or editable:
+        # A plain cut may receive a picture blend later, after reopening the run.
         metadata["scene_boundaries"] = [s.start for s in shots[1:] if s.start < total]
     if shot_groups:
         metadata["shot_start_frames"] = [[s.start for s in group.shots] for group in shot_groups]
@@ -936,13 +982,35 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
     if closing_image_index is not None:
         closing = closing_slot if closing_slot is not None else (
             starts[closing_image_index] if closing_image_index < len(scenes) else closing_image_index)
-        metadata["scene_end_images"] = [*starts[1:], closing]
+        bridges = starts[1:] if bridge_references is None else bridge_references
+        metadata["scene_end_images"] = [*bridges, closing]
         if model == MODELS[1] and closing_image_index == len(scenes):
             selected.append(frames[closing])
+        if model == MODELS[1] and bridges != starts[1:]:
+            # Keep scene ownership independent of the picture at a cut.
+            slots = {key: i for i, key in enumerate(starts)}
+            slots[closing] = closing_image_index
+            plan["bridge_images"] = []
+            for key in bridges:
+                if key not in slots:
+                    slots[key] = len(selected)
+                    selected.append(frames[key])
+                plan["bridge_images"].append(slots[key])
+            for task in plan["tasks"]:
+                if task.get("endpoint_role") == "destination":
+                    task["last_image_index"] = plan["bridge_images"][task["source_image_index"]]
     omitted = scenes[-1].end - total
     report = (f"{selected_model} · Source clips {len(sources)} · Scenes {scene_count} · Render parts {part_count}\n"
               f"{total} retained frames at {fps} FPS ({total / fps:.3f} s). Skipped final continuation: {omitted} frames.")
-    if model == MODELS[2] and plan["tasks"] and plan["base_keep_frames"] < wan_overlap:
+    if model == MODELS[2] and wan_overlap_in_warmup:
+        for i, part in enumerate(wan_parts(plan), 1):
+            overlap = part_overlap(part, wan_overlap) if i > 1 else 0
+            source = "motion" if part.get("history_frames") else "picture"
+            extra = part.get("warmup_frames", 0)
+            keep = part["keep_frames"]
+            report += (f"\nPart {i} · {wan_context} frames = {overlap} {source} overlap + {extra} generated warmup"
+                       f" + {keep} visible + {wan_context - overlap - extra - keep} end padding")
+    elif model == MODELS[2] and plan["tasks"] and plan["base_keep_frames"] < wan_overlap:
         start = plan["base_keep_frames"]
         report += (f"\nOpening cut at frame {start}. The next render uses {wan_motion_frames(start, wan_overlap)} "
                    f"of the selected {wan_overlap} motion frames.")

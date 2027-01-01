@@ -17,9 +17,10 @@
     "query": "single"
   },
   "handler": "chat",
+  "measure_framing": true,
   "result_format": "Text",
   "florence_operation": null,
-  "instructions": "Analyze the image in factual paragraphs. Describe the subjects, appearance, actions, overall poses and interactions, then explain their spatial arrangement, camera angle, setting, lighting and composition. Base observations on visible evidence; omit uncertain or unshown details without comment. Output only the analysis, without headings.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
+  "instructions": "Analyze the image in factual paragraphs. Start with the framing, camera angle when clear and the position, scale and visible extent of the main subjects. Establish what fits inside the picture and the space around it. Name an edge only where the subject visibly continues beyond it. Use the viewer's left and right. Distinguish an edge crop from occlusion. Then describe appearance, actions, poses and interactions, followed by spatial relationships, setting and lighting. Omit uncertain or unseen details. Output only the analysis, without headings.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
   "template": "",
   "internal": false,
   "enabled": true

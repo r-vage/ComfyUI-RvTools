@@ -17,9 +17,10 @@
     "query": "single"
   },
   "handler": "chat",
+  "measure_framing": true,
   "result_format": "Text",
   "florence_operation": "caption",
-  "instructions": "Describe the image briefly in one compact paragraph. Cover the main subjects and their appearance, action, overall pose, camera angle, setting and lighting. Use natural pose descriptions and only clearly visible facts. Omit uncertain or unshown details without comment. Output only the description.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
+  "instructions": "Describe the image in one compact paragraph. Begin with a short framing phrase giving the shot size, subject placement and visible extent. If a frame edge cuts through the subject, say where. For a wide scene, establish what fills the foreground and how much of the surroundings is visible. Briefly cover appearance, action, pose, viewpoint, setting and light. Omit uncertain or unseen details. Output only the description.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
   "template": "",
   "internal": false,
   "enabled": true

@@ -23,6 +23,8 @@ Search for **Character Studio**. Connect the two `pipe` links as shown. The midd
 
 ## Character Studio (Pipe)
 
+To pan the ComfyUI canvas, hold the left mouse button and drag a group heading or empty space in the node. You can also drag the blank margins beside a portrait. Click a collapsible heading to open or close it. Panning works during rendering and stays off in the expanded editor.
+
 | Tab | Start here |
 |---|---|
 | Project | Choose the size and start a run. [Use input](../tours/CharacterStudio.md#share-a-resolution) copies connected dimensions. |

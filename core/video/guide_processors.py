@@ -7,6 +7,8 @@ import torch
 from comfy_api.latest import io
 from comfy_extras.nodes_canny import Canny
 
+from . import prepared_media
+from .motion_timing import match_motion_rate
 from .video_stream import encode_processed_video, video_frame_source
 from .video_timing import check_media_interrupt
 
@@ -57,6 +59,9 @@ def processor_widgets(node):
 @torch.inference_mode()
 def _processed_frames(source, process, image_slot, settings, batch_size):
     frames = iter(source.frames())
+    total = len(source.timing)
+    prepared_media.progress("Preparing motion guide", 0, total)
+    done = 0
     try:
         while chunk := list(islice(frames, batch_size)):
             check_media_interrupt()
@@ -77,7 +82,10 @@ def _processed_frames(source, process, image_slot, settings, batch_size):
                 or images.shape[-1] != 3
             ):
                 raise ValueError("The selected preprocessor must return one RGB image per input frame.")
-            yield from images.detach().cpu()
+            for frame in images.detach().cpu():
+                yield frame
+                done += 1
+                prepared_media.progress("Preparing motion guide", done, total)
             del batch, images, result
     finally:
         if close := getattr(frames, "close", None):
@@ -120,7 +128,7 @@ def processor_settings(name, values):
     return settings
 
 
-def process_video(video, processor, frames_per_batch=8):
+def process_video(video, processor, frames_per_batch=8, *, motion_fps=None, joins=()):
     name = processor["processor"]
     if name == "none":
         return video
@@ -133,7 +141,7 @@ def process_video(video, processor, frames_per_batch=8):
     if name in ("Canny", "CannyEdgePreprocessor") and settings["low_threshold"] > settings["high_threshold"]:
         raise ValueError("Canny low threshold must be at most the high threshold.")
     process = node.execute if node is Canny else getattr(node(), node.FUNCTION)
-    source = video_frame_source(video, preserve_audio_format=True)
+    source = match_motion_rate(video_frame_source(video, preserve_audio_format=True), motion_fps, joins=joins)
     frames = _processed_frames(source, process, node.RETURN_TYPES.index("IMAGE"), settings, frames_per_batch)
     result = encode_processed_video(video, source, frames, "RvToolsPreprocessor_")
     values = ", ".join(f"{key}={value}" for key, value in settings.items())
@@ -141,12 +149,14 @@ def process_video(video, processor, frames_per_batch=8):
     return result
 
 
-def process_native(video, mode, family, batch_size):
+def process_native(video, mode, family, batch_size, *, motion_fps=None, joins=(), pose_renderer=None):
     from .video_guided_conditioning import _control_frames
 
     def control(image):
+        if pose_renderer is not None:
+            return (pose_renderer(image, source.timing),)
         return (_control_frames(mode, family, image),)
 
-    source = video_frame_source(video, preserve_audio_format=True)
+    source = match_motion_rate(video_frame_source(video, preserve_audio_format=True), motion_fps, joins=joins)
     frames = _processed_frames(source, control, 0, {}, batch_size)
     return encode_processed_video(video, source, frames, "RvToolsGuide_")

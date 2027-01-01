@@ -145,7 +145,8 @@ function toolbar(form, content, view, t) {
         bar.querySelector('[data-toggle="' + id + '"]')?.setAttribute('aria-pressed', visible);
         if (visible && lane) view.scrollTop = lane.offsetTop + lane.offsetHeight - view.clientHeight;
     }
-    bar.append(el('strong','ct-title','Timeline'),el('span','ct-hint',shots.length + ' shots · ' + fmt(t.at(-1)) + ' s'),
+    const summary = !shots.length && form.ui.preview?.footage ? 'Source preview' : shots.length + ' shots';
+    bar.append(el('strong','ct-title','Timeline'),el('span','ct-hint',summary + ' · ' + fmt(form.total) + ' s'),
         split,merge,edit,el('span','ct-grow'),tracks);
     for (const [id,label] of [['prompts','Prompts'],['parts','Parts']]) {
         const lane = content.querySelector('[data-track="' + id + '"]');
@@ -161,7 +162,7 @@ function toolbar(form, content, view, t) {
 
 
 export function timeline(form) {
-    const shots = form.config.shots, t = times(shots), total = t.at(-1), fps = form.fps;
+    const shots = form.config.shots, t = times(shots), total = t.at(-1) || form.total, fps = form.fps;
     const box = el('section','ct-timeline'), view = el('div','ct-scroll'), content = el('div','ct-tracks');
     view.append(content);
     const ruler = track(form,content,'time','Time','Click to seek or drag to scrub. Zoom in to see half-second labels.');
@@ -221,13 +222,21 @@ export function timeline(form) {
                 form.pausePreview();
                 event.preventDefault(); event.stopPropagation();
                 edge.setPointerCapture(event.pointerId);
+                // A click must not quantize a source cut onto the output frame grid.
+                const dragged = e => Math.abs(e.clientX - event.clientX) >= 4;
                 const move = e => clamp(moment(e, true), form.snap ? (Math.floor(t[i-1] * fps + 1e-6)+1)/fps : t[i-1]+.001,
                     form.snap ? (Math.ceil(t[i+1] * fps - 1e-6)-1)/fps : t[i+1]-.001);
                 edge.onpointermove = e => {
-                    const value = move(e);
+                    const value = dragged(e) ? move(e) : t[i];
                     edge.style.left = percent(value / total); form.readout.textContent = 'Cut ' + fmt(value) + ' s';
                 };
                 edge.onpointerup = e => {
+                    edge.onpointermove = null;
+                    if (!dragged(e)) {
+                        edge.style.left = percent(t[i] / total);
+                        form.seek(form.position);
+                        return;
+                    }
                     const value = move(e);
                     if (!form.pinned) { form.position = value; form.index = i; }
                     form.edit(state => state.moveBoundary(i, value));
@@ -237,12 +246,25 @@ export function timeline(form) {
             lanes[0].append(edge);
         }
     });
+    form.partBounds = null;
     if (form.config.parts?.length) {
         const parts = track(form,content,'parts','Render parts', 'A shot can span several model renders. Underlined parts need regeneration.');
         parts.parentElement.classList.add('ct-render-parts');
-        form.config.parts.forEach((part, i) => {
+        const plan = form.config.parts;
+        const rate = form.config.fps || fps;
+        const starts = new Map(shots.map((s, i) => [s.id, t[i]]));
+        // Draw shared cuts on the edit clock. A technical split inside a shot
+        // has no edit boundary, so use its actual output frame instead.
+        const bounds = plan.map((part, i) => {
+            const first = part.shots?.[0];
+            if (starts.has(first) && plan[i - 1]?.shots?.at(-1) !== first) return starts.get(first);
+            return part.start / rate;
+        });
+        bounds.push(total);
+        form.partBounds = bounds;
+        plan.forEach((part, i) => {
             const cell = el('div', 'ct-cell', String(i + 1));
-            cell.style.width = percent(part.count / (form.config.fps || fps) / total);
+            cell.style.width = percent((bounds[i + 1] - bounds[i]) / total);
             cell.title = 'Part ' + (i + 1) + ' · ' + part.count + ' frames';
             if (form.config.run?.restart && i >= form.config.run.restart - 1) {
                 cell.classList.add('ct-redo');

@@ -23,6 +23,11 @@ def wan_motion_frames(start_frame: int, overlap_frames: int) -> int:
     return overlap_frames
 
 
+def part_overlap(part, overlap_frames):
+    """Fresh shots use picture context. Continuations may have less uninterrupted history."""
+    return part.get("history_frames") or wan_motion_frames(part["start_frame"], overlap_frames)
+
+
 def wan_parts(plan):
     """Expose the opening and extensions in absolute render order."""
     plan, extensions = validate_wan_plan(plan)
@@ -50,10 +55,14 @@ def build_extension_tasks(
     context_length: int,
     overlap_frames: int,
     warmup_frames: int = 0,
+    *,
+    continuations: set[int] | None = None,
 ) -> list[dict[str, int | bool]]:
+    """None preserves the additive warmup and image blends of older plans."""
     transition_set = set(transition_frames)
     tasks: list[dict[str, int | bool]] = []
     start_frame = base_keep_frames
+    motion_start = 0
 
     while start_frame < total_frames:
         image_index = sum(
@@ -64,12 +73,14 @@ def build_extension_tasks(
             if image_index < len(transition_frames)
             else total_frames
         )
-        # Hidden generated lead-in uses preceding real audio; the visible range
-        # remains at start_frame. Keep the fixed render length and budget less
-        # visible content only on an image change.
-        motion_frames = wan_motion_frames(start_frame, overlap_frames)
+        cut = start_frame in transition_set
+        reset = cut and (continuations is None or start_frame not in continuations)
+        # A handoff must end at the last visible frame. Generating additional
+        # hidden motion after it would skip that movement at the join.
+        motion_frames = wan_motion_frames(start_frame if reset else start_frame - motion_start, overlap_frames)
+        extra = warmup_frames if continuations is None else max(0, warmup_frames - motion_frames)
         stride = context_length - motion_frames
-        warmup = min(warmup_frames, start_frame - motion_frames, stride - 1) if start_frame in transition_set else 0
+        warmup = min(extra, start_frame - motion_frames, stride - 1) if reset else 0
         end_frame = min(start_frame + stride - warmup, next_transition, total_frames)
         if end_frame <= start_frame:
             raise ValueError("Timeline planning produced an empty extension task.")
@@ -79,10 +90,14 @@ def build_extension_tasks(
                 "end_frame": end_frame,
                 "image_index": image_index,
                 "keep_frames": end_frame - start_frame,
-                "starts_transition": start_frame in transition_set,
+                "starts_transition": cut,
                 "warmup_frames": warmup,
             }
         )
+        if continuations is not None:
+            tasks[-1]["history_frames"] = 0 if reset else motion_frames
+            if reset:
+                motion_start = start_frame
         start_frame = end_frame
 
     return tasks
@@ -173,6 +188,7 @@ def validate_wan_plan(plan: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         raise ValueError("Plan has no tasks but does not cover the full timeline.")
 
     expected_start = base_keep_frames
+    motion_start = 0
     for task_index, task in enumerate(tasks):
         if not isinstance(task, dict):
             raise ValueError(f"Plan task {task_index} is not a dictionary.")
@@ -189,8 +205,14 @@ def validate_wan_plan(plan: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
             raise ValueError(f"Plan task {task_index} is not timeline-contiguous.")
         if end_frame <= start_frame or keep_frames != end_frame - start_frame:
             raise ValueError(f"Plan task {task_index} has an invalid frame range.")
-        motion_frames = wan_motion_frames(start_frame, overlap_frames)
+        motion_frames = part_overlap(task, overlap_frames)
         warmup = task.get("warmup_frames", 0)
+        if "history_frames" in task or plan.get("overlap_in_warmup"):
+            history = _require_int(task, "history_frames")
+            if history == 0 and starts_transition:
+                motion_start = start_frame
+            elif warmup or history != wan_motion_frames(start_frame - motion_start, overlap_frames):
+                raise ValueError(f"Plan task {task_index} has invalid motion history.")
         if type(warmup) is not int or warmup < 0 or warmup > start_frame - motion_frames:
             raise ValueError(f"Plan task {task_index} has an invalid warmup.")
         if warmup and not starts_transition:
@@ -248,7 +270,7 @@ def resolve_extension(plan, loop_index, image_batch, previous_frames, blend_mode
     start_image = fit_reference(images[image_index], plan.get("source_metadata"))
     mode = plan_value["mode"]
     starts_transition = task["starts_transition"]
-    overlap_frames = wan_motion_frames(start_frame, plan_value["overlap_frames"])
+    overlap_frames = part_overlap(task, plan_value["overlap_frames"])
     warmup = task.get("warmup_frames", 0)
     trim_image = overlap_frames + warmup
     audio_start = start_frame - trim_image
@@ -260,7 +282,7 @@ def resolve_extension(plan, loop_index, image_batch, previous_frames, blend_mode
             raise ValueError("Single-reference plan task metadata is inconsistent.")
         return start_image, previous_frames, keep_frames, trim_image, audio_start
 
-    if not starts_transition:
+    if not starts_transition or task.get("history_frames"):
         return start_image, previous_frames, keep_frames, trim_image, audio_start
 
     if previous_frames.shape[-1] != start_image.shape[-1]:
@@ -282,7 +304,7 @@ def resolve_extension(plan, loop_index, image_batch, previous_frames, blend_mode
     if fitted is None or fitted.shape[0] != 2:
         raise ValueError("Unable to fit the transition reference to the timeline.")
     target_overlap = fitted[1:2].repeat(overlap_frames, 1, 1, 1)
-    if warmup:
+    if warmup or task.get("history_frames") == 0:
         # InfiniteTalk derives audio_start from this temporary batch length.
         # Shortening by W and cropping overlap+W preserves the original
         # visible frame/audio time. Reset the guide to the destination image;

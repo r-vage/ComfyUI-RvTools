@@ -4,7 +4,8 @@ import json
 import re
 from collections.abc import Mapping
 
-from .task_library import get_task, handler, load_catalog
+from ..scene.scene_motion_text import framed_motion, transferred_scene_text, unconfirmed_piercing, without_backdrop
+from .task_library import get_task, load_catalog
 from .task_stages import render
 
 _MAX_SCENE_JSON = 65536
@@ -16,13 +17,14 @@ _SCENE_MODES = {"scene_motion": "motion", "scene_transfer": "motion", "scene_des
 
 class _SceneModes(Mapping):
     def __getitem__(self, task):
-        mode = _SCENE_MODES.get(handler(task))
+        definition = get_task(task)
+        mode = _SCENE_MODES.get(definition.handler) if definition and not definition.raw_output else None
         if mode is None:
             raise KeyError(task)
         return mode
 
     def __iter__(self):
-        return iter(task.name for task in load_catalog().tasks.values() if task.handler in _SCENE_MODES)
+        return iter(task.name for task in load_catalog().tasks.values() if task.handler in _SCENE_MODES and not task.raw_output)
 
     def __len__(self):
         return sum(1 for _ in self)
@@ -56,6 +58,22 @@ def observation_request(task_name, accepted, issue=None, *, target_traits=""):
     if target_traits and "target_prompt" not in accepted:
         fields["target_prompt"] = render(task, "transfer") + " " + json.dumps(target_traits, ensure_ascii=False)
     reason = f"Correct this issue: {issue}.\n" if issue else ""
+    if not full:
+        # Ask for the crop before the paragraphs, and both paragraphs before
+        # the audit. Some models stop after the first few fields.
+        if "framing" in fields:
+            fields["framing"] = (
+                "one short opening sentence giving shot size, placement and visible extent. "
+                "Only report a partial face when a frame edge crosses it. In that case give the visible fraction, "
+                "edge and landmark. Check that the top and bottom of the crop agree with the visible body parts. "
+                "Use geometry only. Exclude hair, clothing, accessories and background."
+            )
+        order = ("framing", "performance_prompt", "target_prompt")
+        fields = {key: fields[key] for key in order if key in fields} | fields
+        if "target_prompt" in fields or "performance_prompt" in fields:
+            prior = [accepted[key] for key in order[:2] if key in accepted]
+            if prior:
+                reason += "Keep this accepted shot evidence: " + json.dumps(prior, ensure_ascii=False) + "\n"
     return (
         reason + "Return one JSON object with only these fields. Use strings for descriptions, "
         "and arrays of strings for lists. Empty lists are valid. Omit IDs, timing and metadata.\n"
@@ -220,6 +238,14 @@ def parse_scene_response(text):
     # Normalize the same way for contract checks and emitted observations, so
     # a scalar phrase needs no correction inference. Preserve its full wording.
     if isinstance(value, dict):
+        # A retry may put the missing audit under one "observation" object.
+        # Only accept known fields. IDs and picture binding belong to the job.
+        nested = value.get("observation")
+        if isinstance(nested, dict) and not {"scene_id", "window_id"}.intersection(nested):
+            for key in _OBSERVATIONS:
+                if key in nested:
+                    value.setdefault(key, nested[key])
+            value.pop("observation")
         for key in ("actions", "gaze_expression", "uncertainties"):
             if isinstance(value.get(key), str):
                 value[key] = [value[key]] if value[key].strip() else []
@@ -359,10 +385,57 @@ def recover_scene_paragraph(text, expected_ids, task_name, *, keep_fragment=Fals
         value["review_warnings"].append(
             "The paragraph has no complete ending. Its unfinished wording is kept for editing."
         )
+    if value["description_mode"] == "motion" and isinstance(value["framing"], str):
+        clean_motion_fields(value)
+        value["performance_prompt"] = framed_motion(value["performance_prompt"], value["framing"])
     recovered = json.dumps(value, ensure_ascii=False)
     if scene_contract_issue(recovered, expected_ids, task_name, check_content=False):
         return None
     return recovered, looping
+
+
+def clean_motion_fields(fields):
+    """Remove mask fill before accepting fields so empty answers can be retried."""
+    for key in (*_OBSERVATIONS, "target_prompt"):
+        value = fields.get(key)
+        if isinstance(value, str):
+            fields[key] = without_backdrop(value)
+        elif isinstance(value, list) and all(isinstance(item, str) for item in value):
+            fields[key] = list(filter(None, map(without_backdrop, value)))
+
+
+def complete_scene_draft(fields, target_traits, *, ignore=False, final=False, edited=False, motion_task=True):
+    """Return the automatic target, if any, so later corrections can refresh it."""
+    if ignore:
+        for key in ("framing", "camera_motion", "start_pose", "end_pose"):
+            if not fields.get(key, "").strip():
+                fields[key] = "Unreported"
+        for key in ("actions", "gaze_expression", "uncertainties"):
+            fields.setdefault(key, [])
+    if not motion_task:
+        return
+    framing = fields.get("framing", "")
+    motion = fields.get("performance_prompt", "").strip()
+    if motion and not edited:
+        fields["performance_prompt"] = framed_motion(motion, framing)
+    if not target_traits:
+        return
+    target = fields.get("target_prompt", "").strip()
+    if not motion and target and ignore:
+        fields["performance_prompt"] = transferred_scene_text(target, [target_traits])
+    elif motion and (
+        (not target and (ignore or final))
+        or (not edited and (target.split() == motion.split() or unconfirmed_piercing(target, target_traits)))
+    ):
+        # Reuse the observed movement and known target without asking for
+        # another performance when the model copied source details.
+        neutral = transferred_scene_text(motion, [target_traits])
+        if neutral:
+            fields["target_prompt"] = framed_motion(neutral, framing, target_traits, recover=True)
+            return fields["target_prompt"]
+        fields.pop("target_prompt", None)
+    elif target and not edited:
+        fields["target_prompt"] = framed_motion(target, framing, target_traits)
 
 
 def scene_contract_issue(text, expected_ids, task_name=None, *, check_content=True):

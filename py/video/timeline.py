@@ -6,7 +6,7 @@ from ...core.image.image_helpers import unwrap_value
 from ...core.video.minimax_h3_clips import CLIP_PLAN_TYPE, clip_at, clip_conditioning
 from ...core.video.minimax_h3_prompts import segment_prompt
 from ...core.video.video_timeline import MODEL_BRANCH, TIMELINE_TYPE, model_path
-from ...core.video.wan_timeline import WAN_TYPE, resolve_wan_part, wan_motion_frames, wan_parts
+from ...core.video.wan_timeline import WAN_TYPE, part_overlap, resolve_wan_part, wan_parts
 
 _CATEGORY = CATEGORY.MAIN.value + CATEGORY.VIDEO_TIMELINE.value
 
@@ -65,6 +65,13 @@ class VideoTimelineIO(io.ComfyNode):
 
 
 class VideoTimelineSelect(io.ComfyNode):
+    @staticmethod
+    def _branch(plan):
+        key = MODEL_BRANCH[model_path(plan)]
+        if key in ("ltx", "wan_native"):
+            raise ValueError("Open native LTX and Wan runs in Video Timeline Studio to render or resume them.")
+        return key
+
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id="Video Timeline Select [RvTools]", display_name="Video Timeline Select",
@@ -75,7 +82,7 @@ class VideoTimelineSelect(io.ComfyNode):
 
     @classmethod
     def check_lazy_status(cls, plan, **values):
-        key = MODEL_BRANCH[model_path(plan)]
+        key = cls._branch(plan)
         connected = cls.hidden.dynprompt.get_node(cls.hidden.unique_id)["inputs"]
         if key not in connected:
             raise ValueError(f"Connect or enable the {model_path(plan)} input of Video Timeline Select.")
@@ -84,7 +91,7 @@ class VideoTimelineSelect(io.ComfyNode):
     @classmethod
     def execute(cls, plan, native=None, segmented=None, wan=None, guided=None):
         branches = {"native": native, "segmented": segmented, "wan": wan, "guided": guided}
-        return io.NodeOutput(branches[MODEL_BRANCH[model_path(plan)]])
+        return io.NodeOutput(branches[cls._branch(plan)])
 
 
 class VideoTimelineNativeConditioning(io.ComfyNode):
@@ -125,6 +132,6 @@ class VideoTimelineWanStep(io.ComfyNode):
     def execute(cls, plan, index, images, previous=None, blend_mode="linear"):
         step = resolve_wan_part(plan, index, images, previous, blend_mode)
         part = wan_parts(plan)[index]
-        motion_frames = wan_motion_frames(part["start_frame"], plan["overlap_frames"])
+        motion_frames = part_overlap(part, plan["overlap_frames"])
         return io.NodeOutput(*step, plan["context_length"], motion_frames,
                              segment_prompt("", part["image_index"], plan=plan, task=part))

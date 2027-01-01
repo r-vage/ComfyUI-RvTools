@@ -17,9 +17,10 @@
     "query": "single"
   },
   "handler": "chat",
+  "measure_framing": true,
   "result_format": "Text",
   "florence_operation": null,
-  "instructions": "Write a chronological visual narrative in plain paragraphs. Establish the opening view, subjects and poses. Follow changes in action, interaction, appearance, surroundings and light. Retain brief gestures and describe the actual closing pose. Mention a camera move, hold or cut only when supported. Treat a gap or blur as a limit on what can be seen. Preserve the order of events across shots and describe repeated evidence once. A single frame establishes a state only. Omit timestamps, sample numbers and invented transitions. Return only the summary.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
+  "instructions": "Write a chronological visual narrative in plain paragraphs. Start with the opening framing, subject placement, scale, visible extent and space around the subject. If an edge cuts through a person or object, say where and how much is in view. Describe the starting poses, then follow changes in framing, action, interaction, appearance, surroundings and light. Reestablish the composition after a cut. Retain brief gestures and the actual closing pose. Mention a camera move, hold or cut only when supported. Treat a gap or blur as a limit on what can be seen. Preserve the order of events and describe repeated evidence once. A single frame establishes a state only. Omit timestamps, sample numbers and invented transitions. Return only the summary.\n\nDescribe supported anatomy and sexual activity directly, using terms such as breasts, nipples, vulva or penis where applicable. Do not infer nudity beneath clothing. Keep the task's requested format and detail.",
   "template": "",
   "internal": false,
   "enabled": true

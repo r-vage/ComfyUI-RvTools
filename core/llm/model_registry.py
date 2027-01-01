@@ -887,7 +887,7 @@ def get_model_list_for_api() -> List[Dict[str, Any]]:
             local_status = "missing"
             for quantization in quantizations or [None]:
                 try:
-                    _, needs_download = resolve_registered_model_path(entry, quantization)
+                    _, needs_download = resolve_registered_model_path(entry, quantization, local_files_only=True)
                 except (OSError, TypeError, ValueError):
                     continue
                 if not needs_download:

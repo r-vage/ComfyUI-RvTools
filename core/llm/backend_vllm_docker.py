@@ -8,7 +8,6 @@
 #
 # The vLLM API is model-agnostic - same code works for all models served by vLLM.
 
-import base64
 import json
 import platform
 import subprocess
@@ -38,6 +37,7 @@ from .device import detect_gpu_vendor, get_docker_gpu_args
 from .docker_image_policy import RELEASE_DOCKER_IMAGES, resolve_managed_docker_image
 from ..storage.json_store import update_json_object, write_json_object
 from ..runtime.logger import log
+from .vision_inputs import EncodedImage, jpeg_message
 
 _LOG_PREFIX = "vLLM Docker"
 VLLM_CONTAINER_PREFIX = "rvtools-llm-vllm"
@@ -1733,7 +1733,7 @@ def load_vllm(
 def generate_vllm(
     smart_lm_instance,
     prompt: str,
-    image_paths: list | None = None,
+    image_paths: list[str | Path | EncodedImage] | None = None,
     max_tokens: int = 512,
     temperature: float = 0.7,
     top_p: float = 0.9,
@@ -1758,7 +1758,7 @@ def generate_vllm(
     # Args:
     #     smart_lm_instance: The SmartLM instance with vllm_client
     #     prompt: Text prompt
-    #     image_paths: Optional list of image paths for vision models
+    #     image_paths: Ordered in-memory JPEGs or image file paths
     #     max_tokens: Maximum tokens to generate
     #     temperature: Sampling temperature
     #     top_p: Nucleus sampling parameter
@@ -1811,16 +1811,7 @@ def generate_vllm(
             user_message = prompt
 
         # Build image data
-        image_data = []
-        for img_path in image_paths:
-            with open(img_path, "rb") as f:
-                img_b64 = base64.b64encode(f.read()).decode("utf-8")
-                image_data.append(
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/jpeg;base64,{img_b64}"},
-                    }
-                )
+        image_data = [jpeg_message(item) for item in image_paths]
 
         # Add system message if we have one
         if system_prompt:

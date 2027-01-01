@@ -1,0 +1,32 @@
+{
+  "clip": {
+    "encoders": [
+      {
+        "id": "clip-1",
+        "resource": {
+          "name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+        }
+      }
+    ],
+    "skip": null,
+    "source": "external",
+    "type": "wan"
+  },
+  "model": {
+    "attentionBackend": "pytorch attention",
+    "kind": "unet",
+    "options": {
+      "weight_dtype": "default"
+    },
+    "resource": {
+      "name": "wan2.1_vace_1.3B_fp16.safetensors"
+    }
+  },
+  "vae": {
+    "resource": {
+      "name": "Wan2_1_VAE_bf16.safetensors"
+    },
+    "source": "external"
+  },
+  "version": 1
+}
