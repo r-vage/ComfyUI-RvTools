@@ -1,6 +1,6 @@
 [project]
 name = "ComfyUI_RvTools"
-version = "3.0.6"
+version = "3.0.7"
 description = "ComfyUI nodes for model loading, sampling, routing, image editing and detection. Draft prompts with Smart LM, build photo series in Character Studio, plan cuts in Video Timeline Creator, sync captions to audio and migrate older workflows."
 readme = "README.md"
 requires-python = ">=3.11"

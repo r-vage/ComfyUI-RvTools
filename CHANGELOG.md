@@ -1,5 +1,21 @@
 ## 2027-01-02
 
+### Version: 3.0.7
+
+- **Character Studio**
+  - The automatic shot planner gives Aroused a more distinct gaze, flushed cheeks and a gentle lower lip bite.
+
+<details>
+<summary>Changed files</summary>
+
+- `.defaults/.manifest.json`
+- `.defaults/prompts/shot_planner/expressions.json.example`
+- `pyproject.toml`
+
+</details>
+
+## 2027-01-02
+
 ### Version: 3.0.6
 
 - **Character Studio**
