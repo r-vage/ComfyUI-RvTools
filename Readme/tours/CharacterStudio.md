@@ -208,7 +208,7 @@ If you use the separate **Character Studio – Qwen 2.1** workflow, `pose_series
 
 ## Keep a project editable
 
-Enter a name before **New Run** or the first upload. Studio creates `<project name>__<timestamp>_<id>/` directly in the chosen destination. Renaming a project in the editor or reopening it on another day keeps the original path. Projects under an older `character_runs/` folder open and save in place.
+Enter a name before **New Run** or the first upload. Studio creates a folder with that name in the destination supplied by Smart Folder. For example, three new runs named *Harbor* in the same destination use `Harbor/`, `Harbor_1/` and `Harbor_2/`. Smart Folder controls the optional date in the parent path. Reopening or renaming an existing project keeps its original folder, including older timestamped paths.
 
 | Folder | Contents |
 |---|---|

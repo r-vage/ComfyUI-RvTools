@@ -1,10 +1,10 @@
 """Immutable media shared by revisioned Character Studio checkpoints."""
 import hashlib
+from itertools import count
 import json
 import os
 from pathlib import Path
 import re
-import tempfile
 
 import folder_paths
 import numpy as np
@@ -13,7 +13,7 @@ import torch
 
 from ..image.image_helpers import pil2tensor
 from ..storage.json_store import read_json_object, update_json_object, write_json_object
-from ..video.video_run import MANIFEST, run_name_prefix
+from ..video.video_run import MANIFEST
 from .studio_config import local_size, validate
 from .studio_library import (
     earlier_states, face_history, inside as _inside, label, library, media_path, organize_takes, publish, publish_library,
@@ -23,7 +23,8 @@ from .studio_takes import recover
 FORMAT = "rvtools_character_run"
 LEGACY_DIRECTORY = "character_runs"
 LEGACY = re.compile(r"\d{8}_\d{6}_[a-z0-9_]+")
-NAMED = re.compile(r"[\w .-]{1,48}__" + LEGACY.pattern)
+# Keep the previous timestamped names readable alongside plain and numbered names.
+NAMED = re.compile(r"[\w-][\w .-]{0,47}(?:_\d+|__" + LEGACY.pattern + r")?")
 PREVIEW = "rvtools-studio/"
 HEAD_PREVIEW = PREVIEW + "head/"
 
@@ -54,7 +55,16 @@ def create(folder, name="Character"):
         path = path.relative_to(configured)
     root = _inside(output, path)
     root.mkdir(parents=True, exist_ok=True)
-    directory = Path(tempfile.mkdtemp(prefix=label(name) + "__" + run_name_prefix(), dir=root)) / "project"
+    base = label(name)
+    for number in count():
+        destination = root / (base if not number else f"{base}_{number}")
+        try:
+            # Reserve the whole project, including its sibling export folders.
+            destination.mkdir(mode=0o700)
+        except FileExistsError:
+            continue
+        break
+    directory = _inside(destination, "project")
     directory.mkdir(mode=0o700)
     return directory.relative_to(output).as_posix()
 
@@ -87,21 +97,19 @@ def runs():
         name = directory.relative_to(output).as_posix()
         try:
             file = _inside(project(name), MANIFEST)
-            if file.stat().st_size > 16 * 1024**2:
+            info = file.stat()
+            if info.st_size > 16 * 1024**2:
                 continue
             manifest = json.loads(file.read_text("utf-8"))
             revision = _check(manifest)
-            result.append({"run": name, "name": manifest["state"]["name"], "revision": revision})
+            row = {"run": name, "name": manifest["state"]["name"], "revision": revision}
+            result.append((info.st_mtime_ns, row))
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             continue
         # Skip the full media tree once a valid project has been identified.
         folders.clear()
 
-    def timestamp(row):
-        path = Path(row["run"])
-        return path.parent.name[-24:] if path.name == "project" else path.name
-
-    return sorted(result, key=timestamp, reverse=True)
+    return [row for _, row in sorted(result, key=lambda item: item[0], reverse=True)]
 
 
 def restore(name, revision=0):

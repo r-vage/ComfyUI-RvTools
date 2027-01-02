@@ -1,5 +1,20 @@
 ## 2027-01-02
 
+### Version: 3.0.6
+
+- **Character Studio**
+  - New project folders use the project name and add `_1`, `_2` and so on when the name is taken. Existing projects keep their paths.
+
+<details>
+<summary>Changed files</summary>
+
+- `core/character/studio_store.py`
+- `pyproject.toml`
+
+</details>
+
+## 2027-01-02
+
 ### Version: 3.0.5
 
 - **Character Studio**
