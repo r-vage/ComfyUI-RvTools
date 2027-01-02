@@ -229,7 +229,9 @@ export function generation(body) {
     else body.append(action('Build your first shots in Poses', () => this.open('Poses'),'accent'));
     const sampling = section('Sampling',this.line(
         this.toggle(s, 'inherit', 'Use loader sampler', 'Use sampler settings from Smart Model Loader when available.'),
-        this.toggle(s, 'tiled', 'Tiled VAE', 'Decode the image in tiles to reduce peak memory.')));
+        this.toggle(s, 'tiled', 'Tiled VAE', 'Decode the image in tiles to reduce peak memory.'),
+        this.toggle(this.editor, 'livePreview', 'Live preview',
+            'Show sampler frames for references and shots. Choose Latent2RGB or TAESD in ComfyUI’s Preview method setting.', true)));
     if (!s.inherit) sampling.append(this.line(this.number(s, 'steps', 'Steps', 1, 1000), this.number(s, 'cfg', 'CFG', 0, 100, .1),
         this.number(s, 'denoise', 'Denoise', .001, 1, .001)),
     this.choice(s, 'sampler_name', 'Sampler', this.spec.samplers, 'Sampler for Qwen reference and pose generation.'),

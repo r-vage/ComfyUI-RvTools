@@ -33,6 +33,12 @@ To pan the ComfyUI canvas, hold the left mouse button and drag a group heading o
 | Poses | Write a list, use the automatic planner or ask Smart LM to draft directions. |
 | Generation | Mark shots to render on the left. Choose the images to send downstream on the right. |
 
+### Live sampling
+
+**Generation → Sampling → Live preview** is on by default for portraits, outfits, dressed views and shots. Choose **Latent2RGB** in ComfyUI’s **Preview method** setting before starting a render. If previews are off, the footer still shows progress.
+
+The right pane shows the current sampler frame and step. **Image 1 / 2** means the first of two images in this batch, even if you selected shots 2 and 7. You can expand or close the editor while sampling. Studio discards the preview frames and returns to the finished candidate or gallery.
+
 ## Identity
 
 Open **Character → Identity**. With **Draw crop**, you can frame a face even when the detector is unavailable.

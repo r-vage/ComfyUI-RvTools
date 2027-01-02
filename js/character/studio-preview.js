@@ -1,6 +1,51 @@
 /** Image-space review and normalized drawing. The stored source never changes. */
 import { element as el } from '../panels/panel-controls.js';
 import { button, describe } from '../video/creator-help.js';
+import { box, text } from './layout/controls.mjs';
+
+// One temporary pane follows the render across embedded and expanded layouts.
+// Sampler frames never become references, gallery entries or workflow values.
+export class SamplerPreview {
+    constructor() {
+        this.image = el('img');
+        this.image.alt = 'Live sampler preview';
+        this.image.draggable = false;
+        this.count = text('', 'grow mono');
+        this.steps = text('', 'muted mono');
+        this.bar = el('progress', 'cs-progress');
+        this.bar.setAttribute('aria-label', 'Sampling progress');
+        this.waiting = text('Waiting for the next image…', 'muted');
+        this.panel = box('gallery', box('row cs-live', text('Live preview', 'tag'), this.count, this.steps),
+            box('stage', this.image, this.waiting), this.bar);
+    }
+    mount(shell) {
+        // Expanding or closing the dialog rebuilds the gallery around the same live image.
+        if (!shell.contains(this.panel)) shell.querySelector('.workspace > .gallery')?.replaceWith(this.panel);
+    }
+    frame(blob, loop) {
+        const previous = this.url;
+        this.image.src = this.url = URL.createObjectURL(blob);
+        this.image.hidden = false;
+        this.waiting.hidden = true;
+        if (loop?.total) this.count.textContent = 'Image ' + (loop.index + 1) + ' / ' + loop.total;
+        if (previous) URL.revokeObjectURL(previous);
+    }
+    step({value, max}) {
+        if (this.bar.position === 1) return;
+        this.steps.textContent = 'Step ' + value + ' / ' + max;
+        this.bar.max = max;
+        this.bar.value = value;
+    }
+    clear() {
+        if (this.url) URL.revokeObjectURL(this.url);
+        this.url = null;
+        this.image.removeAttribute('src');
+        this.image.hidden = true;
+        this.count.textContent = this.steps.textContent = '';
+        this.waiting.hidden = false;
+        this.bar.value = 0;
+    }
+}
 
 const clamp = n => Math.max(0, Math.min(1, n));
 const round = n => Math.round(clamp(n) * 10000) / 10000;

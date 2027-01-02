@@ -9,6 +9,7 @@ import { button, describe } from '../video/creator-help.js';
 import { fetchModelList, fetchModelEntry, fetchModelTasks } from '../llm/metadata.js';
 import { onLanguageRegistryChanged } from '../llm/registry-events.js';
 import { collapse, renderStudio } from './layout/sections.mjs';
+import { SamplerPreview } from './studio-preview.js';
 import { action, box, image, text } from './layout/controls.mjs';
 
 const capitalize = text => text[0].toUpperCase() + text.slice(1).replaceAll('_', ' ');
@@ -138,6 +139,7 @@ export class StudioForm {
         this.render();
     }
     clearJob(message) {
+        this.pending?.live?.clear();
         this.pending = null; this.progress = null; this.busy = false;
         this.message = message;
         if (!this.controller.disposed) this.render();
@@ -245,13 +247,50 @@ export class StudioForm {
             job.promptId = detail.prompt_id;
             job.checkpoint = detail.state;
         }, { signal });
-        api.addEventListener('rvtools.loop', ({detail}) => {
-            if (!this.pending?.promptId || detail.prompt_id !== this.pending.promptId) return;
-            this.progress = detail;
-            this.status.textContent = detail.status === 'stopping' ? 'Stopping after this shot…'
-                : detail.index + ' / ' + detail.total + ' shots saved';
+        const report = message => { this.status.textContent = this.message = message; };
+        const saved = ({index, total}) => index + ' / ' + total + ' shots saved';
+        const onSample = (type, handle) => api.addEventListener(type, async ({detail}) => {
+            const job = this.pending;
+            if (!job?.previewMethod) return;
+            if (!job.promptId) await job.submission.catch(() => {});
+            if (job !== this.pending || !job.promptId || job.promptId !== (detail.prompt_id ?? detail.jobId)) return;
+            // Studio expands a worker to resolve the model link. Frames carry its display
+            // ID, while progress and loop events carry the worker's execution ID.
+            if (type === 'b_preview_with_metadata') {
+                if (String(detail.displayNodeId ?? detail.nodeId) !== job.id) return;
+            } else {
+                const node = String(detail.node ?? detail.node_id);
+                if (node !== job.id && !node.startsWith(job.id + '.')) return;
+            }
+            handle(job, detail);
+        }, {signal});
+        onSample('b_preview_with_metadata', (job, detail) => {
+            if (job.previewMethod === 'none' || !detail.blob) return;
+            if (!job.live) {
+                job.live = new SamplerPreview();
+                job.live.mount(this.shell);
+            }
+            if (!job.live.url && this.progress?.status !== 'stopping') {
+                report(this.progress ? saved(this.progress) : 'Sampling…');
+            }
+            job.live.frame(detail.blob, this.progress);
+        });
+        onSample('progress', (job, detail) => {
+            if (!(detail.max > 0)) return;
+            // ComfyUI sends the frame before the matching step. VAE progress uses
+            // the same worker both before sampling and during the final decode.
+            if (job.live?.url) job.live.step(detail);
+            else if (!this.progress || this.progress.status === 'running') {
+                report('Progress ' + detail.value + ' / ' + detail.max +
+                    (job.previewMethod === 'none' ? ' · Previews off' : ''));
+            }
+        });
+        onSample('rvtools.loop', (job, detail) => {
+            if (detail.status === 'running') job.live?.clear();
+            this.progress = detail.status === 'stopping' ? {...this.progress, ...detail} : detail;
+            report(detail.status === 'stopping' ? 'Stopping after this shot…' : saved(detail));
             this.stop.disabled = detail.status !== 'running';
-        }, { signal });
+        });
         for (const type of ['execution_error', 'execution_interrupted']) api.addEventListener(type, async ({detail}) => {
             const job = this.pending;
             if (!job || !detail.prompt_id) return;
@@ -533,6 +572,7 @@ export class StudioForm {
         this.textSizes.disconnect();
         this.sizes?.dispose(); this.sizes = null; this.redraw = null;
         renderStudio(this);
+        this.pending?.live?.mount(this.shell);
         this.listen();
     }
     restore() {
@@ -542,6 +582,7 @@ export class StudioForm {
         this.status.textContent = this.message;
     }
     dispose() {
+        this.pending?.live?.clear();
         this.textSizes.disconnect();
         collapse(this, true);
         this.current = this.runs = null;

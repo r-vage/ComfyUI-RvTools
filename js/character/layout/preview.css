@@ -175,6 +175,7 @@
     summary { cursor:pointer; font-weight:550; color:var(--muted); }
     details[open] > * + * { margin-top:8px; }
     .cs-stage > img { flex:1; object-fit:contain; height:100%; }
+    .cs-progress { width:100%; height:6px; flex:none; accent-color:var(--accent); }
     .cs-draw { max-width:100%; max-height:100%; cursor:crosshair; touch-action:none; }
     .cs-empty { color:var(--muted); text-align:center; width:80%; padding:30px 16px; border:1px dashed var(--line); border-radius:8px; }
     .cs-empty strong { display:block; font-size:15px; padding-bottom:7px; color:var(--ink); }
@@ -235,6 +236,7 @@
     @container studio (max-width:530px) {
         .contact { grid-template-columns:repeat(3,minmax(0,1fr)); }
         .tag,.caption .muted,.gallery > .row:first-child > .heading,.review .muted { display:none; }
+        .cs-live .tag { display:inline; }
         .subtabs button { padding:6px 2px; }
         .brand { font-size:13px; }
         .tabs { height:40px; }

@@ -66,9 +66,15 @@ async function submit(form, request) {
     const {config, used} = submission(form, request);
     current.inputs.configuration = JSON.stringify({ ...config, request: { ...request, token } });
     saveQueuedConfiguration(prompt.workflow, id, panel.state.value(config));
-    const job = { token, before, used, action, id, target, revision: request.revision };
+    // Partial submissions bypass app.queuePrompt, which normally forwards the preview method.
+    const options = { partialExecutionTargets: [id] };
+    if (sampling.has(action)) {
+        options.previewMethod = form.editor.livePreview === false ? 'none'
+            : app.ui.settings.getSettingValue('Comfy.Execution.PreviewMethod') ?? 'default';
+    }
+    const job = { token, before, used, action, id, target, revision: request.revision, previewMethod: options.previewMethod };
     form.pending = job;
-    job.submission = api.queuePrompt(0, prompt, { partialExecutionTargets: [id] });
+    job.submission = api.queuePrompt(0, prompt, options);
     const accepted = await job.submission;
     if (!accepted?.prompt_id) throw Error('Studio submission rejected.');
     if (form.pending === job) job.promptId = accepted.prompt_id;

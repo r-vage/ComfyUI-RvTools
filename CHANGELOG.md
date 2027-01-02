@@ -1,5 +1,24 @@
 ## 2027-01-02
 
+### Version: 3.0.5
+
+- **Character Studio**
+  - Watch sampler frames and step progress in the preview pane while generating references and shots.
+
+<details>
+<summary>Changed files</summary>
+
+- `js/character/layout/preview.css`
+- `js/character/studio-form.js`
+- `js/character/studio-panel.js`
+- `js/character/studio-preview.js`
+- `js/character/studio-shots.js`
+- `pyproject.toml`
+
+</details>
+
+## 2027-01-02
+
 ### Version: 3.0.4
 
 - **Video Timeline Studio**
