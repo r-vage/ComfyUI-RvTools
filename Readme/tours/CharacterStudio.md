@@ -104,6 +104,8 @@ Review the candidate against the previous approval with **Compare**. Qwen can ch
 - **Manual description** adds **Body description** to both full-body views and every shot. Try *Slender build, large bust, narrow waist, wide hips.* Open **Views** to generate and approve the two views from this text. You can also go straight to Scene or Poses. Until you approve both views, shots use the face and outfit directly. Editing the description clears dependent views and keeps earlier takes.
 - **Proportions** uses the selectors and two approved full-body views. Adjust the settings, preview the guides, then generate and approve the front followed by the rear. Changing a selector clears the dependent views.
 
+**Body height** adjusts the relative lengths of the legs and torso while keeping the same framing. Try **Short** with **Slim** for shorter legs, **Medium** for balanced proportions or **Tall** for longer legs. **Unspecified** keeps the original guide. Check both guides before approving the new views.
+
 Switching modes keeps the inactive description and selectors. Each mode uses views approved for that mode. In Generation, check the reference order and the text that will accompany each shot.
 
 | [Preview the guides](../images/character-guides.webp) | [Compare the dressed views](../images/character-views.webp) |
@@ -142,6 +144,8 @@ The first picture sets the output size. Studio keeps the saved originals and ful
 ## Choose a scene
 
 **Scene** keeps the approved character when you change the setting.
+
+For a studio series, enter *plain white background* in **Environment**. A shot that names a park bench still asks for the bench on the white set. The next generation or retake uses the current environment, so you can keep your shot list.
 
 - **Prompt only** uses the environment text. Try *A leafy park on a sunny day, light coming from the left.*
 - **Describe scene** sends the source picture to a vision model. Choose a model, compatible task, context size and maximum response length. Click **Describe scene**, edit the draft and click **Use description** when you want to replace the current environment.

@@ -75,6 +75,8 @@ Start with **From source**. You can tell Qwen what to include and exclude before
 
 Choose **Character → Proportions → Preparation → Proportions**. Preview the guides, then open **Views**. If you have finished views already, drop each picture into its own slot.
 
+If a slim character’s legs look too long, keep **Build** on **Slim**, set **Body height** to **Short** and click **Preview guides**. Check the hips and knees before generating new views. **Unspecified** keeps the original proportions.
+
 [![Studio compares the approved front and rear of the same hooded character. The front and rear actions sit beside their respective thumbnails.](../images/controls/character-studio-views.webp)](../images/controls/character-studio-views.webp)
 
 <details>

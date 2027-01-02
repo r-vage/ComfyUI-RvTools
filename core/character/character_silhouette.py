@@ -5,6 +5,8 @@ import numpy as np
 import torch
 from scipy.interpolate import PchipInterpolator
 
+from .studio_traits import STATURES
+
 # Artistic presets, independent of gender. Columns are shoulder, ribcage,
 # waist, pelvic and upper arm spans. A named regional choice overrides build.
 _BUILDS = {
@@ -59,10 +61,19 @@ def proportions(build, muscularity, breast_size, chest_breadth, hip_width, butto
                        _CHEST.get(breast_size, .22), _REAR.get(buttock_size, .42))
 
 
-def _panel(width, height, scale, shape, *, rear=False, arm_offset):
+def _panel(width, height, scale, shape, *, rear=False, arm_offset, stature=None):
     """Draw a continuous outline with shaded cross sections, viewed from either side."""
     x = (np.arange(width, dtype=np.float32)[None, :] + .5 - width / 2) / scale
     y = (np.arange(height, dtype=np.float32)[:, None] + .5 - (height - scale) / 2) / scale
+    head_scale = 1.
+    if stature:
+        # Sample every contour and its shading on the same anatomical axis. Anchor
+        # the crown and feet so changing stature never zooms or crops the figure.
+        landmarks = [0., stature.chin, stature.waist, stature.hips, stature.knees, .954, 1.]
+        source_y = PchipInterpolator(landmarks, [0., .114, .337, .490, .690, .954, 1.])
+        inside = (y >= 0) & (y <= 1)
+        y[inside] = source_y(y[inside])
+        head_scale = stature.chin / .114
     u = np.abs(x)
     canvas = np.full((height, width), .945, np.float32)
 
@@ -155,7 +166,7 @@ def _panel(width, height, scale, shape, *, rear=False, arm_offset):
         canvas[region] += min(1., depth * 2) * opacity * (value - canvas[region])
     head = [(0., .004), (.005, .020), (.020, .034), (.046, .040), (.071, .039),
             (.094, .033), (.110, .022 if rear else .017), (.114, .008)]
-    surface([(t, -r, r) for t, r in head], shading=-.12 * ((y - .04) / .08))
+    surface([(t, -r * head_scale, r * head_scale) for t, r in head], shading=-.12 * ((y - .04) / .08))
     return canvas
 
 
@@ -168,6 +179,7 @@ def render_views(width, height, attributes):
     widest = replace(shape, chest_depth=1.).chest_span
     offset = max(0., (widest - shape.shoulders) / 2 + shape.arm + .010)
     scale = min(height * .92, width * .46 / (shape.reach + offset))
+    stature = STATURES.get(attributes.get("body_height"))
     for rear in (False, True):
-        panel = _panel(width, height, scale, shape, rear=rear, arm_offset=offset)
+        panel = _panel(width, height, scale, shape, rear=rear, arm_offset=offset, stature=stature)
         yield torch.from_numpy(panel)[None, :, :, None].expand(-1, -1, -1, 3).contiguous()

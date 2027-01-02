@@ -55,6 +55,8 @@ export function scene(body) {
     if (c.scene_mode === 'masked') body.append(box('pair', this.source('scene'),
         box('stack', text('Scene placement','heading'),this.inspectButton('scene'),
             button('Edit framing', 'Show the source crop and draw directly on it.', () => this.inspect(c.sources.scene, true)))));
-    body.append(section('Scene', this.text(c, 'scene', 'Environment', 'Describe the setting, camera perspective and lighting.', 5)));
+    body.append(section('Scene', this.text(c, 'scene', 'Environment', c.scene_mode === 'masked'
+        ? 'Describe the lighting and perspective of the original scene.'
+        : 'Set the background for every shot. Named props stay in this setting. Try “plain white background” for a studio backdrop.', 5)));
     if (c.scene_mode === 'masked') this.placement(body);
 }

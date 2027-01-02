@@ -2,6 +2,7 @@
 from dataclasses import replace
 from hashlib import sha256
 import json
+import re
 
 import torch
 
@@ -415,11 +416,18 @@ def _references(state, root):
     if masked and not mask.any():
         raise ValueError("The placement mask is empty. Paint or import a region.")
     face = _identity(state, root)
-    text = ("Insert one person inside the marked area of image 1. Preserve the environment, perspective and lighting."
-            if masked else "Create one new photograph. Use <image1> only for the output dimensions.")
     if masked:
+        text = "Insert one person inside the marked area of image 1. Preserve the environment, perspective and lighting."
         # Mark the area only in the model input. The original crop is the compositing background.
         canvas = torch.lerp(canvas, torch.full_like(canvas, .5), mask[..., None] * .72)
+    elif re.fullmatch(r"(?:a )?(?:(?:plain|solid|pure|seamless|clean) )*white(?: studio)?(?: background| backdrop)?[.!]?",
+                      " ".join(state["scene"].lower().split())):
+        # The blank size reference already has the requested background. Only
+        # use it this way for a standalone request, never inside a longer scene.
+        text = ("Create one photograph using <image1> as the seamless white studio backdrop and floor. "
+                "Keep the background white edge to edge, with soft contact shadows beneath the subject and props.")
+    else:
+        text = "Create one new photograph. Use <image1> only for the output dimensions."
     views = _active_views(state)
     manual = state["mode"] == "description"
     description = _description(state) if manual else ""
@@ -445,6 +453,13 @@ def _render(state, root, pipe, target, owner, *, generate=False):
     from comfy.model_management import throw_exception_if_processing_interrupted
 
     refs, mask, prefix, roles = _references(state, root)
+    scene = state["scene"]
+    if mask is None and scene.strip():
+        scene = ("SCENE AND BACKGROUND\n"
+                 "Use the following environment as the only setting throughout the frame. "
+                 "Keep props named in the pose as objects in this setting. "
+                 "Ignore locations implied by those props or shown in the character references.\n"
+                 + scene.strip())
     params = settings(state, pipe)
     shared = _key([state["approved"][k] for k in roles], state["dimensions"], state["model"], params,
                   _scene_key(state) if mask is not None else "")
@@ -459,7 +474,7 @@ def _render(state, root, pipe, target, owner, *, generate=False):
             continue
         if not row["prompt"].strip():
             raise ValueError("Review and accept a direction for every selected shot before generating.")
-        prompt = "\n".join(filter(None, (prefix, row["prompt"], state["scene"])))
+        prompt = "\n".join(filter(None, (prefix, row["prompt"], scene)))
         signature = _key(shared, prompt, row["seed"])
         if generate or target or row["id"] in pending or not any(
                 t["key"] == signature and t.get("shot_id", row["id"]) == row["id"] for t in row["takes"]):

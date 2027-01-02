@@ -1,5 +1,26 @@
 ## 2027-01-02
 
+### Version: 3.0.8
+
+- **Character Studio**
+  - Choose Short, Medium or Tall in Proportions to adjust leg length independently of build.
+  - Scene instructions now keep named pose props in the chosen setting, including on a plain white backdrop.
+
+<details>
+<summary>Changed files</summary>
+
+- `core/character/character_silhouette.py`
+- `core/character/studio.py`
+- `core/character/studio_config.py`
+- `core/character/studio_traits.py`
+- `js/character/layout/setup.mjs`
+- `js/character/studio-form.js`
+- `pyproject.toml`
+
+</details>
+
+## 2027-01-02
+
 ### Version: 3.0.7
 
 - **Character Studio**

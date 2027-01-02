@@ -470,12 +470,15 @@ export class StudioForm {
         if (guides.childElementCount) body.append(guides);
         const grid = box('rv-panel-grid block traits');
         for (const [key, choices] of Object.entries(this.spec.traits)) {
-            grid.append(this.choice(c.traits, key, capitalize(key), choices,
-                'Adjust the shared body settings. Changes clear dependent front and rear approvals.', () => {
-                    this.clearViews();
-                    delete c.prepared.front; delete c.prepared.rear;
-                    delete c.prepared.guide_key;
-                }));
+            const tip = key === 'body_height'
+                ? 'Choose Short for shorter legs, Medium for balanced proportions or Tall for longer legs. Unspecified keeps the original guide. Changing height clears front and rear approvals.'
+                : 'Adjust the shared body settings. Changes clear dependent front and rear approvals.';
+            grid.append(this.choice(c.traits, key, capitalize(key), choices, tip, () => {
+                this.clearViews();
+                this.current = null; this.compare = false;
+                delete c.prepared.front; delete c.prepared.rear;
+                delete c.prepared.guide_key;
+            }));
         }
         body.append(grid, this.action('Preview guides', 'guides', 'Draw both views at the effective output size without loading the model.'),
             this.toggle(c, 'edit_silhouette', 'Edit silhouette',

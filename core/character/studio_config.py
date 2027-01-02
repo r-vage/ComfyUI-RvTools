@@ -3,7 +3,7 @@ import json
 import re
 
 from .shot_planner_pools import POSE_CATEGORIES, expression_options, is_pool_id
-from .studio_traits import MANNEQUIN_ATTRIBUTES, mannequin_options
+from .studio_traits import HEIGHT_CHOICES, MANNEQUIN_ATTRIBUTES, mannequin_options
 from ..image.resolution_sizing import DIMENSIONS, SIZING, default_image_size, require_choice, require_fields, validate_size
 
 MAX_TEXT = 65536
@@ -163,7 +163,9 @@ def validate(state):
         raise ValueError("Expression must be random, off or an expression ID.")
     validate_size(state["size"])
     seed_number(state["seed"])
-    require_fields(state["traits"], MANNEQUIN_ATTRIBUTES)
+    # Leave height absent in old projects so saved guide and approval keys remain valid.
+    require_fields(state["traits"], MANNEQUIN_ATTRIBUTES, ("body_height",))
+    require_choice(state["traits"].get("body_height", "unspecified"), HEIGHT_CHOICES, "Body height")
     require_fields(state["sampler"], template["sampler"])
     require_fields(state["sources"], (), ROLES)
     poses = state["sources"].get("poses", [])
