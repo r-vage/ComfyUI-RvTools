@@ -9,6 +9,7 @@ from ..image.image_helpers import flatten_images
 from .minimax_h3_continuation import guide_continuation
 from .minimax_h3_prompt_blend import transition_clip
 from .minimax_h3_segment_plan import (
+    PROTECTED_FRAMES,
     aligned_h3_length,
     audio_shape,
     fit_h3_vae_audio,
@@ -119,7 +120,8 @@ def clip_at(plan, index):
         raise ValueError("The planned warmup and retained frames must fit the render window.")
     if item.crop_start and not plan.soundtrack_only:
         raise ValueError("Clip warmup requires a native H3 plan with a separate final soundtrack.")
-    if (type(item.motion_frames) is not int or item.motion_frames not in (0, 1, 5, 22)
+    allowed = (0, 1, 5, 22, PROTECTED_FRAMES) if (plan.source_metadata or {}).get("h3_anti_drift") else (0, 1, 5, 22)
+    if (type(item.motion_frames) is not int or item.motion_frames not in allowed
             or (item.motion_frames and (item.motion_frames != item.crop_start or item.start < item.motion_frames))):
         raise ValueError("The planned motion guide must fit the preceding frames and hidden warmup.")
     return item
@@ -150,7 +152,7 @@ def reference_pair(images, mode, part):
 
 
 def clip_conditioning(plan, index, clip, vae, width, height, seed,
-                      reference_mode="first_and_last", images=None, audio_vae=None, previous=None):
+                      reference_mode="first_and_last", images=None, audio_vae=None, previous=None, *, held_context=False):
     # Keep the installed native H3 tokenization, joint latent and guide encoding.
     from comfy_extras.nodes_minimax_h3 import (
         MiniMaxH3AddGuide,
@@ -217,7 +219,7 @@ def clip_conditioning(plan, index, clip, vae, width, height, seed,
             {**guide, "resolved_frame_index": indices.get(guide["resolved_frame_index"], guide["resolved_frame_index"])}
             for guide in metadata.get("minimax_keyframes", [])
         ]}] for embedding, metadata in positive]
-    if item.motion_frames or (item.crop_start and continuation and guidance != "Active reference"):
+    if not held_context and (item.motion_frames or (item.crop_start and continuation and guidance != "Active reference")):
         if previous is None or previous.get_frame_count() != item.start:
             raise ValueError("Native H3 continuation needs the preceding rendered part.")
         carry_sound = plan.audio is None and plan.conditioning_audio is None

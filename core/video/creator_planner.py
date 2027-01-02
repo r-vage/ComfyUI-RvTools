@@ -18,7 +18,7 @@ from .motion_timing import matches_rgb
 from .video_resume import plan_ranges
 from .video_source_guidance import GUIDED_MODELS, H3_VIDEO, MOTION_OUTLINES, NO_CUTS, SCAIL, VACE, is_guided
 from .video_stream import video_frame_source
-from .video_timeline import DURATIONS, MODELS, SHOT_MODES, Scene, plan_timeline, timeline_fps
+from .video_timeline import DURATIONS, MODELS, NATIVE_MODES, SHOT_MODES, Scene, plan_timeline, timeline_fps
 
 
 def project(shots, fps):
@@ -131,13 +131,15 @@ def integrated_plan(pipe, *, studio=False):
         options.update(run["controls"])
         options["model"] = run["family"]
     model = options.setdefault("model", MODELS[0])
+    if studio and model in (*NATIVE_MODES, MODELS[1]) and options["guidance"] != "First and last":
+        options["h3_anti_drift"] = (run["controls"] if run else planning).get("h3_anti_drift", False)
     if model == MODELS[2]:
         options["wan_overlap_in_warmup"] = run.get("wan_overlap_in_warmup", False) if run else studio
     # Studio trims the edit at build time. Never discard an additional technical continuation.
     options["skip_tail_frames"] = 0
     settings = {k: v for k, v in options.items() if k in (
         "guidance", "shot_mode", "max_group_seconds", "h3_capacity", "wan_context", "wan_overlap",
-        "opening_warmup", "warmup", "writer_mode"
+        "opening_warmup", "warmup", "writer_mode", "h3_anti_drift"
     )}
     fps = timeline_fps(model)
     shots = state["shots"]

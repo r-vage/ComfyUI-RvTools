@@ -316,9 +316,9 @@ def grain_strength(finish):
 
 
 def configuration_fingerprint(raw):
+    # Grain belongs to the cached result. ComfyUI tracks the inputs and settings,
+    # so only changes to external files need an additional fingerprint.
     config = validate_configuration(raw, check_files=False)
-    if grain_strength(config["finish"]) > 0:
-        return float("nan")
     files = []
     for category, name in [
         ("upscale_models", (config["scale"] or {}).get("model")),

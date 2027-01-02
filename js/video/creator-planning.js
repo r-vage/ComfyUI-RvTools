@@ -249,6 +249,12 @@ export function generation(form, page) {
             if (talk) describe(later.querySelector('input'),
                 'Fresh shots at 25 fps count overlap toward warmup. With 1 s and 9 overlap frames, Studio generates 16 extra hidden frames. Zero keeps only the overlap. Continue motion always uses just the rendered overlap.');
             warmup.append(later);
+            if (studio && h3 && !studioH3Video && planning.guidance !== 'First and last') {
+                warmup.append(form.check(planning, 'h3_anti_drift', 'H3 anti-drift',
+                    'Anchor Protection and Keystone Attention help keep lighting and appearance stable over many parts. Each protected join uses 39 hidden frames instead of the usual guide. Adds compute and project storage. A change of pose may jump.'));
+                if (planning.h3_anti_drift) warmup.append(el('span', 'ct-hint',
+                    'Applies to splits and continued motion with the same reference. New shot resets the anchor. Parts shorter than 39 frames supply the usual guide.'));
+            }
             if (talk) warmup.append(el('span', 'ct-hint', savedTalk
                 ? 'This run keeps its original overlap and warmup. Branch the project to use the new timing and Continue motion.'
                 : 'WAN context includes overlap and warmup. Continue motion uses only the rendered overlap. After Calculate parts, check Render → Part timings for frame counts.'));

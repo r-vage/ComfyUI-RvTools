@@ -447,7 +447,7 @@ export function sections(form) {
                 'Advanced',
                 'Part planning',
                 pages.Render.Advanced +
-                    ' max part seconds part length model limits grouping separate at cuts H3 shots Wan shots LTX shots group prompts timed shots warm up use preceding source motion',
+                    ' max part seconds part length model limits grouping separate at cuts H3 shots Wan shots LTX shots group prompts timed shots warm up use preceding source motion anti-drift anchor protection keystone attention',
             ],
             ['Transitions', 'Default transitions', pages.Timing.Transitions],
             ['Transition', 'Selected transition', pages.Shots.Transition],

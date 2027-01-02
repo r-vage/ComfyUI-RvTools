@@ -16,6 +16,7 @@ H3_FPS = 24.0
 MIN_RENDER_FRAMES = 124
 MAX_RENDER_FRAMES = 362
 CONTINUITY_FRAMES = 22
+PROTECTED_FRAMES = 39
 MANUAL_CAMERA_CUT_SOURCE = "single_image_manual_seconds"
 
 CONDITIONING_FAMILIES = ("fl2va_keyframes", "ref2va_active_reference")
@@ -38,7 +39,9 @@ def aligned_h3_length(required_frames: int) -> int:
     return required_frames + (5 - required_frames) % 17
 
 
-def history_length(frames: int) -> int:
+def history_length(frames: int, *, protected=False) -> int:
+    if protected and frames >= PROTECTED_FRAMES:
+        return PROTECTED_FRAMES
     return CONTINUITY_FRAMES if frames >= CONTINUITY_FRAMES else 5 if frames >= 5 else 1
 
 
@@ -310,11 +313,16 @@ def build_segment_tasks(
             warmup_frames=warmup_frames,
         )
         motion = (motion_regions or {}).get(str(region_start), {})
+        protected = motion.get("anti_drift", False)
         if incoming := motion.get("incoming"):
             first_prefix, first_has_start = incoming, bool(motion.get("anchor_start"))
+            if protected and tasks:
+                first_prefix = history_length(tasks[-1]["keep_frames"], protected=True)
             first_continuity, first_role = True, "transition_continuation"
         if motion.get("technical") and conditioning_family == "ref2va_active_reference":
             later_prefix, later_has_start, later_continuity, later_role = CONTINUITY_FRAMES, False, True, "transition_continuation"
+        if protected:
+            later_prefix = PROTECTED_FRAMES
         closing = owner == image_count - 1 and closing_image_index is not None
         has_real_endpoint = segment_strategy == "first_last_bridge" and (owner < image_count - 1 or closing)
         same_endpoint = (
@@ -328,7 +336,8 @@ def build_segment_tasks(
         second_prefix = later_prefix
         if later_continuity:
             first_capacity = max_render_frames - first_prefix - int(same_endpoint and first_has_start)
-            second_prefix = history_length(region_start - scene_start + min(max_visible_frames, first_capacity))
+            second_prefix = history_length(region_start - scene_start + min(max_visible_frames, first_capacity),
+                                           protected=protected)
         prefixes, tails, capacities = _task_count_layout(
             retained_frames,
             first_prefix,
@@ -370,7 +379,8 @@ def build_segment_tasks(
                 has_continuity = later_continuity
                 role = later_role
                 if has_continuity:
-                    prefix = history_length(output_start - scene_start)
+                    prefix = (history_length(tasks[-1]["keep_frames"], protected=True) if protected
+                              else history_length(output_start - scene_start))
             real_endpoint = has_real_endpoint and is_region_last
             endpoint_image = None
             endpoint_role = None
@@ -687,14 +697,18 @@ def validate_segment_plan(plan: Any) -> tuple[dict[str, Any], list[dict[str, Any
         # Older saved tasks can use 22 accumulated frames across a scene boundary.
         expected_prefix = CONTINUITY_FRAMES if crop_start == CONTINUITY_FRAMES else history_length(output_start - owner_start)
         anchored_transition = False
+        motion = plan.get("motion_regions", {}).get(str(owner_start), {})
         if explicit:
-            motion = plan.get("motion_regions", {}).get(str(owner_start), {})
             if output_start == owner_start:
                 expected_prefix = motion.get("incoming", 0)
                 anchored_transition = motion.get("anchor_start") is True and plan["segment_strategy"] == "first_last_bridge"
             elif not motion.get("technical"):
                 raise ValueError(f"Plan task {index} has no planned motion continuation.")
-        if has_continuity and (expected_prefix not in (1, 5, CONTINUITY_FRAMES) or output_start < expected_prefix):
+        protected = index > 0 and motion.get("anti_drift") is True
+        if has_continuity and protected and (output_start != owner_start or motion.get("incoming")):
+            expected_prefix = history_length(tasks[index - 1]["keep_frames"], protected=True)
+        allowed = (1, 5, CONTINUITY_FRAMES, PROTECTED_FRAMES) if protected else (1, 5, CONTINUITY_FRAMES)
+        if has_continuity and (expected_prefix not in allowed or output_start < expected_prefix):
             raise ValueError(f"Plan task {index} has insufficient planned motion history.")
         continuation_role = explicit or task.get("task_role") == "generated_continuation"
         if has_continuity != continuation_role or (

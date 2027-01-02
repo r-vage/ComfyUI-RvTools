@@ -1,3 +1,36 @@
+## 2027-01-02
+
+### Version: 3.0.4
+
+- **Video Timeline Studio**
+  - Optional H3 anti-drift helps keep lighting and appearance consistent across long, continuous shots. New shots and reference changes reset the anchor.
+  - Planning, prompt generation and rendering reuse archived project images without running the connected image generator again.
+
+- **Image Filter Adjustments Advanced**
+  - Unchanged inputs and settings now reuse cached Film and Classic grain, avoiding repeated filtering and duplicate saves.
+
+<details>
+<summary>Changed files</summary>
+
+- `core/image/image_adjustments_configuration.py`
+- `core/video/creator_planner.py`
+- `core/video/creator_settings.py`
+- `core/video/h3_anti_drift.py`
+- `core/video/h3_keystone.py`
+- `core/video/minimax_h3_clips.py`
+- `core/video/minimax_h3_segment_plan.py`
+- `core/video/minimax_h3_segmented_step.py`
+- `core/video/studio_render.py`
+- `core/video/studio_takes.py`
+- `core/video/video_timeline.py`
+- `js/video/creator-planning.js`
+- `js/video/studio-queue.js`
+- `js/video/studio-sections.js`
+- `py/video/timeline_studio.py`
+- `pyproject.toml`
+
+</details>
+
 ## 2027-01-01
 
 ### Version: 3.0.3

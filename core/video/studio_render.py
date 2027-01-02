@@ -6,6 +6,7 @@ from ..sampling.sampler_configuration import (
     advanced_pipe_settings, default_configuration, editor_spec, sampler_fields, validate_sampler_fields,
 )
 from ..sampling.sampler_execution import sample_advanced
+from . import h3_anti_drift, h3_keystone
 from . import ltx_timeline as ltx
 from . import wan_native
 from .frame_timeline import append_frames
@@ -99,14 +100,15 @@ def settings_for(sampler, resources, family, plan=None):
     return result
 
 
-def _segmented(data, index, previous, clip, vae, audio_vae):
+def _segmented(data, index, previous, clip, vae, audio_vae, *, held_context=False):
     import torch
     from comfy_extras.nodes_lt import LTXVConcatAVLatent
     from comfy_extras.nodes_minimax_h3 import EmptyMiniMaxH3LatentAV, MiniMaxH3AddGuide
 
     (sound, tail, continued, image, has_start, first, last, has_last, endpoint, length,
      crop, keep, prompt, family, size) = resolve_segment(
-        data.plan, index, data.conditioning_audio, data.images, timeline=previous, audio_vae=audio_vae).result
+        data.plan, index, data.conditioning_audio, data.images, timeline=previous, audio_vae=audio_vae,
+        held_context=held_context).result
     positive, = encode_segment(
         clip, vae, data.prompts, prompt, family, image, has_start, first, has_last, endpoint,
         data.width, data.height, size, last, data.plan, index, data.visual_condition_strength,
@@ -115,7 +117,7 @@ def _segmented(data, index, previous, clip, vae, audio_vae):
     positive, = MiniMaxH3AddGuide.execute(positive, latent, 0, audio_vae=audio_vae, audio=sound).result
     # Reuse the fitted audio guide as the fixed stream, just as native H3 does.
     encoded = positive[0][1]["minimax_keyframes"][-1]["audio_latent"]
-    if continued:
+    if continued and not held_context:
         positive, = MiniMaxH3AddGuide.execute(positive, latent, 0, vae=vae, image=tail).result
     fixed = {"samples": encoded, "noise_mask": torch.zeros_like(encoded)}
     joint, = LTXVConcatAVLatent.execute(latent, fixed).result
@@ -149,7 +151,7 @@ def _wan(data, index, previous, resources, second=None):
     return model, second, positive, negative, latent, crop, keep
 
 
-def decode_part(data, index, previous, resources, settings, seed):
+def decode_part(data, index, previous, resources, settings, seed, *, context=None, storage=None):
     from nodes import VAEDecode
 
     family = model_path(data.plan)
@@ -177,13 +179,17 @@ def decode_part(data, index, previous, resources, settings, seed):
     # that conditioned clone for both stages, even when supplied on both pipes.
     if second is model or not params["two_stage"] or second_stage_schedule(params)[1] <= 0:
         second = None
+    protect = branch in ("native", "segmented") and h3_anti_drift.enabled(data.plan)
+    anchor = h3_anti_drift.anchor_index(data.plan, index) if protect else index
+    held = anchor < index
     if branch == "native":
         positive, latent, keep, _ = clip_conditioning(
-            data.plan, index, clip, vae, data.width, data.height, 0, data.reference_mode, data.images, audio_vae, previous)
+            data.plan, index, clip, vae, data.width, data.height, 0, data.reference_mode, data.images, audio_vae,
+            previous, held_context=held)
         crop = clip_at(data.plan, index).crop_start
         decoding = {"family": H3_VIDEO, "trim": 0}
     elif branch == "segmented":
-        positive, latent, crop, keep = _segmented(data, index, previous, clip, vae, audio_vae)
+        positive, latent, crop, keep = _segmented(data, index, previous, clip, vae, audio_vae, held_context=held)
     elif branch == "wan_native":
         from .wan_render import condition
 
@@ -202,6 +208,11 @@ def decode_part(data, index, previous, resources, settings, seed):
                     second = ModelSamplingSD3().patch(second, shift)[0]
         positive, latent, crop, keep, model, second, negative, decoding = guided_conditioning_models(
             plan, index, model, clip, vae, data.width, data.height, data.images, audio_vae, previous, second, resources)
+    if held:
+        latent = h3_anti_drift.protect(latent, previous, index, anchor)
+        model = h3_keystone.patch(model)
+        if second is not None:
+            second = h3_keystone.patch(second)
     samples = sample_advanced(
         **{k: params[k] for k in sampler_fields(settings=False)}, seed=seed, model=model, vae=vae,
         positive=positive, negative=negative, latent=latent, decode=False, positive_only=negative is None,
@@ -215,16 +226,22 @@ def decode_part(data, index, previous, resources, settings, seed):
         images, audio = guided_decode(samples, vae, decoding, audio_vae)
     else:
         images, audio = VAEDecode().decode(vae, samples)[0], None
+    if protect and context is not None:
+        context.update(h3_anti_drift.capture(samples, images, crop, keep, vae, storage, fresh=not held))
     return images, audio, crop, keep
 
 
 def append_part(data, index, previous, resources, settings, seed, storage):
-    frames, sound, crop, keep = decode_part(data, index, previous, resources, settings, seed)
+    context = {}
+    options = {"context": context, "storage": storage} if h3_anti_drift.enabled(data.plan) else {}
+    frames, sound, crop, keep = decode_part(data, index, previous, resources, settings, seed, **options)
     if MODEL_BRANCH[model_path(data.plan)] in ("native", "guided", "ltx", "wan_native"):
-        return append_video_clip(frames, keep, data.fps, sound, previous, data.audio, storage,
-                                 generation_seed=seed, crop_start=crop)
-    if crop < 0 or keep < 1 or crop + keep > len(frames):
-        raise ValueError("The decoded video is shorter than the planned crop.")
-    timeline = append_frames(frames[crop:crop + keep], data.fps, previous, storage=storage, generation_seed=seed)
-    save_frame_run(timeline, data.audio)
+        timeline = append_video_clip(frames, keep, data.fps, sound, previous, data.audio, storage,
+                                     generation_seed=seed, crop_start=crop)
+    else:
+        if crop < 0 or keep < 1 or crop + keep > len(frames):
+            raise ValueError("The decoded video is shorter than the planned crop.")
+        timeline = append_frames(frames[crop:crop + keep], data.fps, previous, storage=storage, generation_seed=seed)
+        save_frame_run(timeline, data.audio)
+    h3_anti_drift.save(timeline, index, context)
     return timeline

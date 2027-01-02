@@ -29,6 +29,7 @@ from .minimax_h3_segment_plan import (
     H3_FPS,
     PLAN_KIND,
     PLAN_VERSION,
+    PROTECTED_FRAMES,
     aligned_h3_length,
     audio_shape,
     build_segment_tasks,
@@ -592,7 +593,12 @@ def _group_shots(shots, model, guidance, cap, max_visible_frames, opening, later
                 or isinstance(shot.direction, TargetSceneDirection) != isinstance(start.direction, TargetSceneDirection)
                 or shot.end - start.start > visible_limit):
             groups.append(ShotGroup(shots[first:i], start.start - prefix))
-            first, prefix = i, motion.get(str(shot.start), {}).get("incoming") or later
+            region = motion.get(str(shot.start), {})
+            prefix = region.get("incoming") or later
+            if region.get("anti_drift") and region.get("incoming"):
+                # The outgoing render can contain several shorter timed shots.
+                prefix = history_length(shot.start - start.start, protected=True)
+            first = i
     groups.append(ShotGroup(shots[first:], shots[first].start - prefix))
     return tuple(groups)
 
@@ -633,6 +639,8 @@ def _native_parts(scenes, cap, max_visible_frames, opening, warmup, guidance, mo
                     explicit = prefix
             if explicit:
                 prefix = explicit
+            if region.get("anti_drift") and (pos > scene.start or explicit):
+                prefix = explicit = history_length(parts[-1].keep, protected=True)
             keep = min(scene.end - pos, cap - prefix, max_visible_frames)
             parts.append(H3Clip(pos, keep, aligned_h3_length(prefix + keep), i, scene.prompt,
                                 source_index=scene.source, crop_start=prefix, motion_frames=explicit))
@@ -660,6 +668,10 @@ def _segmented(scenes, guide, soundtrack, cap, max_visible_frames, opening, warm
     if motion:
         settings["motion_regions"] = {str(s.start): motion[str(s.start)] for s in scenes if str(s.start) in motion}
     tasks, _ = build_segment_tasks(**settings, max_visible_frames=max_visible_frames)
+    for task in tasks:
+        region = settings.get("motion_regions", {}).get(str(task["output_start_frame"]))
+        if region and region.get("anti_drift") and task["has_continuity"]:
+            region["incoming"] = task["crop_start_frames"]
     return {"kind": PLAN_KIND, "version": PLAN_VERSION, "fps": 24, **settings, "tasks": tasks}
 
 
@@ -686,12 +698,20 @@ def _h3_layout(model, scenes, guide, sound, cap, max_visible_frames, opening, la
 
 
 def _h3_scene_layout(shots, transitions, protected, group_limit, has_reference_video, closing_index,
-                     model, guide, sound, capacity, opening, later, guidance, skip_tail, closing_slot=None):
+                     model, guide, sound, capacity, opening, later, guidance, skip_tail, closing_slot=None,
+                     anti_drift=False):
     boundaries = resolve_transitions(shots, transitions, h3=True, protect_source_edits=protected,
                                      has_reference_video=has_reference_video)
     continuous_splits = bool(transitions and transitions["rules"].get(0, ("Cut",))[0] != "Cut" and not protected)
     motion = motion_regions(shots, boundaries, guidance, continuous_splits,
                             paired_endpoints=model == MODELS[1] or closing_index is not None)
+    if anti_drift:
+        for i, shot in enumerate(shots):
+            region = motion.setdefault(str(shot.start), {})
+            region.update(technical=True, anti_drift=True)
+            if i and shot.image != shots[i - 1].image:
+                # Never graft an earlier subject onto a newly assigned reference.
+                region["incoming"] = 0
     groups, scenes = (), shots
     if group_limit is not None:
         if closing_index is not None and closing_slot is None:
@@ -703,6 +723,12 @@ def _h3_scene_layout(shots, transitions, protected, group_limit, has_reference_v
             closing_index = next((i for i, s in enumerate(scenes) if s.image == closing_slot), len(scenes))
     plan, total = _h3_layout(model, scenes, guide, sound, capacity, group_limit or capacity,
                              opening, later, guidance, closing_index, skip_tail, motion)
+    if anti_drift and groups:
+        # A long preceding shot can finish on a short technical part. Time the
+        # next group's prompt from the actual hidden prefix chosen by the planner.
+        crops = ({c.start: c.crop_start for c in plan} if model == MODELS[0] else
+                 {t["output_start_frame"]: t["crop_start_frames"] for t in plan["tasks"]})
+        groups = tuple(ShotGroup(g.shots, g.shots[0].start - crops[g.shots[0].start]) for g in groups)
     if boundaries:
         motion_by_start = ({c.start: c.motion_frames for c in plan} if model == MODELS[0] else
                            {t["output_start_frame"]: t["crop_start_frames"] if t["has_continuity"] else 0 for t in plan["tasks"]})
@@ -784,9 +810,11 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
                   shot_mode=SHOT_MODES[0], transitions=None, max_group_seconds=MAX_GROUP_SECONDS,
                   automatic_shot_timing=AUTO_SHOT_TIMINGS[0], quiet_search_seconds=DEFAULT_GAP_SEARCH_SECONDS,
                   activity_audio=None, source_guidance=None, writer_mode=WRITER_MODES[0], editable=None,
-                  wan_overlap_in_warmup=False, final_reference=None, bridge_references=None):
+                  wan_overlap_in_warmup=False, final_reference=None, bridge_references=None, h3_anti_drift=False):
     if model not in TIMELINE_MODELS or guidance not in GUIDES:
         raise ValueError("Unknown video model or guidance mode.")
+    if h3_anti_drift and (model not in (*NATIVE_MODES, MODELS[1]) or guidance == "First and last"):
+        raise ValueError("H3 anti-drift requires native H3 or H3 lip-sync with First frame or Active reference.")
     if image_assignment not in IMAGE_ASSIGNMENTS:
         raise ValueError("Unknown timeline image assignment.")
     if shot_mode not in SHOT_MODES:
@@ -945,7 +973,7 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
         while True:
             layout = _h3_scene_layout(shots, transitions, protected, group_limit, reference_video is not None,
                                       closing_image_index, model, guide, sound, h3_capacity, opening, later, guidance,
-                                      skip_tail_frames, final_reference)
+                                      skip_tail_frames, final_reference, h3_anti_drift)
             plan, total, render_scenes, shot_groups, boundaries, resolved_closing, closing_slot = layout
             if (total == full_duration and not seen) or not skip_tail_frames or image_assignment != EQUAL_TIME or len(frames) < 2:
                 break
@@ -1002,6 +1030,11 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
     omitted = scenes[-1].end - total
     report = (f"{selected_model} · Source clips {len(sources)} · Scenes {scene_count} · Render parts {part_count}\n"
               f"{total} retained frames at {fps} FPS ({total / fps:.3f} s). Skipped final continuation: {omitted} frames.")
+    if h3_anti_drift:
+        metadata["h3_anti_drift"] = True
+        held = (sum(c.motion_frames == PROTECTED_FRAMES for c in plan) if model == MODELS[0] else
+                sum(t["has_continuity"] and t["crop_start_frames"] == PROTECTED_FRAMES for t in plan["tasks"]))
+        report += f"\nH3 anti-drift · {held} protected joins · {PROTECTED_FRAMES} hidden frames per protected join."
     if model == MODELS[2] and wan_overlap_in_warmup:
         for i, part in enumerate(wan_parts(plan), 1):
             overlap = part_overlap(part, wan_overlap) if i > 1 else 0

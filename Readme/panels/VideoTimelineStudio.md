@@ -132,6 +132,8 @@ Try a short test before rendering a full SCAIL project. DPM++ SDE can evaluate t
 
 Click **New project**, enter a name or keep **Untitled**, then choose the render family in **Project → Model & size**. The first file upload creates the project folder under Smart Folder or `output/runs` and puts the file in `sources/`. Studio adds a number if the name is taken. **Save project** writes the editable `project.json` there. You can also save an empty project before uploading anything.
 
+If you connect an image generator, **Save project** stores its images as PNGs in `sources/`. Once all connected images are saved, **Calculate parts**, prompt generation and rendering use those copies. **Build timeline** reads the connected batch again to discover new slots. To update an existing saved slot before rendering, open its thumbnail in **Sources → Media library**, click **Reset**, then **Build timeline** and **Save project**.
+
 In **Sources → Media library**, drag files over **Images**, **Footage** or **Recordings**. Drop on the heading, the **+** or empty space to add files. Drop directly on a thumbnail to replace that source. **Foreground** and **Motion guide** each take one video. The highlighted card shows **Add** or **Replace** on the side away from the pointer. If you miss a card inside Studio, the canvas stays unchanged.
 
 - **Project** shows the current setup. Click an overview row to go to its controls. Use **All controls** to search the five tabs. Pinned sections keep controls at the top. Stacked sections expand in place.
@@ -190,6 +192,12 @@ After **Build timeline**, click **Render part 1** to calculate the plan and samp
 For **H3 video to video** with **Motion outlines** or **Reference footage**, select Ref2VA weights in the shared loader. Memory use depends on the output size, guide video and warmup in the current part. If sampling runs out of memory, try **Project → Model & size → Resolution → 480p** and keep the aspect ratio. To shorten each render while retaining the shot prompts, lower **Timeline → Part planning → Max part (s)** and click **Calculate parts**. H3 still renders at least 124 frames per part, including warmup and padding.
 
 New Studio projects start with **Timeline → Transitions → Motion** set to **New shot**. With H3 lip-sync and **First frame**, each shot starts from its assigned picture even when the previous shot used the same picture. A long shot can still continue across multiple parts. Saved projects keep their motion settings.
+
+For a long continuous take, try **Timeline → Part planning → Warmup → H3 anti-drift**. Start with **Native H3 → Active reference**, REF2VA weights and one picture. Use **Continue motion** across shots that share the same action. Splits within one shot qualify automatically. **Calculate parts** reports the number of protected joins. For a saved run, branch the project first.
+
+Anchor Protection holds the scene’s first visible frame together with motion from the previous picked take. Keystone Attention gives that frame more influence on appearance and lighting. Each protected join uses 39 hidden frames (1.625 seconds) inside H3 capacity, in place of its ordinary motion guide. The cut keeps its edited length. A shorter preceding part uses the usual shorter guide. **New shot** or a different picture starts a fresh anchor.
+
+The option starts off. It also works with **Native H3 with source audio** and **H3 lip-sync**. Supplied audio stays on its original clock. First and last guidance and H3 video to video keep their own controls. Expect extra sampling time and a small continuation file beside each eligible take. Keep those files with the run. For a change of pose or camera angle, use **New shot** to avoid a sudden jump.
 
 To combine compatible short shots, choose **Automatic** under **Timeline → Transitions → Motion** and **Group timed shots** under **Timeline → Part planning**. Automatic can carry movement across cuts when the picture and source stay the same. To change one join, select the outgoing shot and enable **Timeline → Selected transition → Transition override**.
 

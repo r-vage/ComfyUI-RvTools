@@ -79,6 +79,18 @@ def _render_inputs(family, two_stage):
     return needed
 
 
+def _images_archived(state, action):
+    # Mirror studio-queue.js. Source discovery can add new batch slots. Other
+    # actions can use the project files unless a live or reset slot needs pixels.
+    if action in ("build", "capture", "assign_images", "detect"):
+        return False
+    connected = [
+        row for key in ("media", "pending_images") for row in state.get(key, [])
+        if row["kind"] == "image" and row.get("binding")
+    ]
+    return bool(connected) and all(row.get("file") and row.get("storage") == "output" for row in connected)
+
+
 def _needed(state, project, action, options=None):
     unlock = action == "clear_takes" or (
         action == "remove_take" and options and options.get("part") == 1 and not options.get("replacement"))
@@ -91,6 +103,8 @@ def _needed(state, project, action, options=None):
     if action == "project_folder":
         return {"folder_pipe"} if not project["path"] else set()
     needed = set(_SOURCES) if not project["path"] else set()
+    if "images" in needed and _images_archived(state, action):
+        needed.remove("images")
     if action in studio.RENDERS:
         family = state.get("run", {}).get("family", state["planning"]["model"])
         sampler = project["sampler"]

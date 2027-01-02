@@ -11,6 +11,7 @@ from uuid import uuid4
 import folder_paths
 
 from ..storage.json_store import locked_path, read_json_object, write_json_object
+from . import h3_anti_drift
 from .creator_runs import metadata
 from .ltx_timeline import is_ltx
 from .video_checkpoint import _opening_reference, load_checkpoint, save_checkpoint, verify_part
@@ -334,10 +335,12 @@ def start(data, directory, source=None, count=0, retained=()):
     """Create a fresh run, optionally copying just the compatible prefix of an edited plan."""
     root = Path(create_run_directory(VideoStorage("persistent", str(directory))))
     path = root / "run.json"
-    if count:
-        storage = VideoStorage("persistent", run_directory=str(root))
-        _prefix(source, count, storage, data)
     try:
+        if count:
+            storage = VideoStorage("persistent", run_directory=str(root))
+            prefix = _prefix(source, count, storage, data)
+            if h3_anti_drift.enabled(data.plan):
+                h3_anti_drift.copy_prefix(source, prefix, count)
         save_checkpoint(root, data)
     except BaseException:
         # This folder was allocated above. A copied prefix still belongs to the source run.
@@ -412,7 +415,12 @@ def render_part(path, revision, data, index, previous, resources, settings, seed
               "previous": _id(value["chunks"][index - 1]) if index else "", "batch": batch,
               "shots": drafts, "family": model_path(data.plan)}
     remaining = 0
-    if is_guided(data.plan) and data.plan["family"] == H3_VIDEO:
+    if h3_anti_drift.enabled(data.plan):
+        first = h3_anti_drift.anchor_index(data.plan, index)
+        if first == index and h3_anti_drift.history_frames(data.plan, index):
+            first -= 1  # A shorter ordinary guide depends only on the preceding take.
+        record["motion_takes"] = [_id(chunk) for chunk in value["chunks"][first:index]]
+    elif is_guided(data.plan) and data.plan["family"] == H3_VIDEO:
         remaining = continuation_frames(data.plan["clips"][index])
     elif index and record["family"] == "WAN InfiniteTalk" and data.plan.get("overlap_in_warmup"):
         remaining = data.plan["tasks"][index - 1]["history_frames"]

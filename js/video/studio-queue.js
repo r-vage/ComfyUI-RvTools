@@ -6,6 +6,14 @@ const inputsId = 'Video Timeline Studio Inputs [RvTools]';
 const modelKeys = ['model_pipe', 'patched_model', 'model_2_pipe', 'patched_model_2', 'audio_vae', 'infinitetalk_patch', 'audio_encoder'];
 const savedActions = new Set(['list', 'load_project', 'open', 'watch', 'restore', 'pick', 'remove_take', 'clear_takes', 'refresh', 'output']);
 
+// Mirror _images_archived before validation and seed hooks visit the generator.
+function imagesArchived(config, action) {
+    if (['build', 'capture', 'assign_images', 'detect'].includes(action)) return false;
+    const connected = [config.media, config.pending_images].filter(Array.isArray).flat()
+        .filter(row => row?.kind === 'image' && row.binding);
+    return connected.length > 0 && connected.every(row => row.file && row.storage === 'output');
+}
+
 // Mirrors second_stage_schedule. A nonempty range always samples at full denoise.
 function samplesSecondStage(sampler) {
     if (!sampler?.two_stage) return false;
@@ -51,6 +59,7 @@ export function studioSubmission(prompt, options, renderInputs) {
         if (reconnect) keep.add('reference_video');
         for (const key of Object.keys(output[source].inputs)) {
             if (action === 'project_folder' && key !== 'folder_pipe') continue;
+            if (key === 'images' && imagesArchived(config, action)) continue;
             if (modelKeys.includes(key) ? models.has(key) : !saved) keep.add(key);
         }
         needed.set(source, keep);

@@ -30,6 +30,10 @@ def planning_settings(raw, *, studio=False):
     if not isinstance(raw, dict) or not isinstance(raw.get("motion", {}), dict):
         raise ValueError("Invalid Creator planning settings.")
     values = {k: raw.get(k, v) for k, v in CONTROLS.items()}
+    if "h3_anti_drift" in raw:
+        if type(raw["h3_anti_drift"]) is not bool:
+            raise ValueError("H3 anti-drift must be on or off.")
+        values["h3_anti_drift"] = raw["h3_anti_drift"]
     if (values["model"] not in (*TIMELINE_MODELS, *studio_clips.FPS) or values["guidance"] not in GUIDES
             or values["shot_mode"] not in SHOT_MODES):
         raise ValueError("Choose a supported video family, image guidance and shot mode.")

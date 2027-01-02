@@ -26,6 +26,8 @@ def resolve_segment(
     previous_frames=None,
     timeline=None,
     audio_vae=None,
+    *,
+    held_context=False,
 ):
     plan_value, tasks = validate_segment_plan(unwrap_value(plan))
     task_index = unwrap_value(task_index, 0)
@@ -76,7 +78,7 @@ def resolve_segment(
 
     has_continuity = task["has_continuity"]
     continuity_clip = None
-    if has_continuity:
+    if has_continuity and not held_context:
         count = task["crop_start_frames"]
         if output_start < count:
             raise ValueError(f"Generated continuation requires {count} accumulated frames.")
